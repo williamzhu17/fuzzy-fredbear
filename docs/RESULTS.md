@@ -5,6 +5,9 @@ are in the order they ran. Every run used the fuzzer in `fuzzer/`, on FarmShare 
 through Slurm (see [`SLURM.md`](SLURM.md)). Raw outputs are in `fuzzer/runs/` on FarmShare. That
 directory is git-ignored, so the numbers below are the record.
 
+Seed-scheduling experiments (which corpus input to fuzz next, with per-input statistics carried
+across versions) are in [`RESULTS-SEEDS.md`](RESULTS-SEEDS.md).
+
 ## Summary (updated Nov 18, 2026)
 
 **libxml2 (section 5), added Nov 17:**

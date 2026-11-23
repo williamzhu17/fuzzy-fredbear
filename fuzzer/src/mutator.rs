@@ -18,13 +18,15 @@ use libafl::mutators::{
     MutationResult, Mutator, MutatorsTuple, QwordAddMutator, TokenInsert, TokenReplace, WordAddMutator,
     WordInterestingMutator,
 };
-use libafl::state::HasRand;
+use libafl::corpus::Corpus;
+use libafl::state::{HasCorpus, HasRand};
 use libafl_bolts::Named;
 use libafl_bolts::rands::Rand;
 use libafl_bolts::tuples::{tuple_list, tuple_list_type};
 use serde::Serialize;
 
 use crate::policy::{BaseCounts, BatchRecord, Policy};
+use crate::seeds::SharedStats;
 
 pub const FAMILIES: [&str; 9] =
     ["bitflip", "arith", "interesting", "random_bytes", "delete", "insert", "copy_swap", "splice", "dictionary"];
@@ -85,6 +87,10 @@ pub struct FamilyMutator {
     pending: Option<usize>,
     log: BufWriter<File>,
     start: Instant,
+    /// Per-parent execution and success counts (read by the seed scheduler, written to seeds.csv).
+    seed_stats: Option<SharedStats>,
+    /// Corpus entry the input currently being executed was mutated from.
+    parent: Option<CorpusId>,
 }
 
 impl FamilyMutator {
@@ -97,7 +103,14 @@ impl FamilyMutator {
             pending: None,
             log: BufWriter::new(log),
             start,
+            seed_stats: None,
+            parent: None,
         }
+    }
+
+    pub fn with_seed_stats(mut self, stats: SharedStats) -> Self {
+        self.seed_stats = Some(stats);
+        self
     }
 }
 
@@ -110,7 +123,7 @@ impl Named for FamilyMutator {
 impl<I, S> Mutator<I, S> for FamilyMutator
 where
     AllMutations: MutatorsTuple<I, S>,
-    S: HasRand,
+    S: HasRand + HasCorpus<I>,
 {
     fn mutate(&mut self, state: &mut S, input: &mut I) -> Result<MutationResult, Error> {
         // A family can be unable to mutate this input (no dictionary tokens, a one-entry corpus
@@ -130,6 +143,7 @@ where
             }
             if result == MutationResult::Mutated {
                 self.pending = Some(family);
+                self.parent = *state.corpus().current();
                 return Ok(result);
             }
             skipped.push(family);
@@ -138,6 +152,11 @@ where
     }
 
     fn post_exec(&mut self, state: &mut S, new_corpus_id: Option<CorpusId>) -> Result<(), Error> {
+        if self.pending.is_some()
+            && let (Some(stats), Some(parent)) = (&self.seed_stats, self.parent.take())
+        {
+            stats.borrow_mut().record(parent, new_corpus_id.is_some());
+        }
         if let Some(family) = self.pending.take()
             && let Some(rec) = self.policy.record(family, new_corpus_id.is_some())
         {

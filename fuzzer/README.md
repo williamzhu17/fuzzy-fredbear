@@ -169,6 +169,31 @@ All five versions above build on macOS and Linux (FarmShare).
 `dts` decays toward calib, not Beta(1,1). Beta(1,1) expects about 50% success where real rates are
 about 1e-3, so decaying toward it would force heavy exploration.
 
+## Seed scheduling
+
+`--seeds` picks which corpus entry to fuzz next (`src/seeds.rs`, `src/trust.rs`; results in
+`docs/RESULTS-SEEDS.md`). Every run writes `seeds.csv` (per entry: executions as parent `n`,
+successes `s`, parent name), which is also the format `--seed-prior` reads.
+
+| Flag | Meaning |
+|---|---|
+| `--seeds queue` | Round-robin (default; the behaviour of all earlier runs) |
+| `--seeds ts` | Thompson sampling per entry from Beta(`--seed-a0`, `--seed-b0`) = Beta(1, 5000) |
+| `--seeds ts-transfer --seed-prior <csv...>` | As `ts`, starting from old-version counts matched by file name; at most `--seed-cap` executions' worth (use `1e9` for all) |
+| `--seeds ts-trust` | As `ts-transfer`, with old counts trusted per entry by a learned per-group validity model (`--trust-a/--trust-b`; `--trust-mode sample\|map`); writes `trust.jsonl` |
+| `--seed-cost` | Rank by sampled successes per second instead of per execution (the best setting found) |
+| `--seed-decay <tau>` | Fade an entry's evidence over its own executions (did not help) |
+| `--seed-minimizer <p>` | Wrap in LibAFL's `IndexesLenTimeMinimizerScheduler`, skipping non-favoured entries with probability p (0.95 is LibAFL's usual value; 0 = never skip) |
+
+Scripts: `scripts/seed-tasks.sh` (trial lines; `BIN`, `NAMES`, `EXTRA_CORPUS` env overrides),
+`scripts/seed-stats.py` (per-input concentration and old→new transfer), `scripts/changed-reach.py`
+(which inputs execute lines changed between two versions), `scripts/seed-priors.py` (the prior
+files and corpus lists of the experiments).
+
+The edge observer always tracks covered indexes per entry and the scheduler is always wrapped in
+the minimizer (with skip probability 0 unless `--seed-minimizer` is given), so `--seeds queue`
+picks entries in the same order as before but with a little extra bookkeeping per new entry.
+
 ## Operator families
 
 | Family | LibAFL mutators |
@@ -194,7 +219,9 @@ counted, and another one is picked.
 | File | Contents |
 |---|---|
 | `src/policy.rs` | Priors, model comparison and policies. No LibAFL types. |
-| `src/mutator.rs` | Family table, the LibAFL `Mutator`, batch log, base-log reader |
+| `src/mutator.rs` | Family table, the LibAFL `Mutator`, batch log, base-log reader; records each execution's parent entry for seed statistics |
+| `src/seeds.rs` | Seed scheduler (`--seeds`), per-entry statistics, `seeds.csv` |
+| `src/trust.rs` | Per-group trust in old seed statistics (ts-trust) |
 | `src/main.rs` | Campaign runner (CLI) |
 | `src/toy.rs` | Two-version toy target, for testing the pipeline only |
 | `src/policy_ref.rs` | Reference values generated from `sim/bandit_sim.py` |

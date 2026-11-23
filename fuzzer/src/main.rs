@@ -3,6 +3,8 @@
 //!   coverage.csv   t, executions, corpus size, covered map entries
 //!   queue/         the corpus (used as the inherited corpus for the next version)
 //!   crashes/       crashing inputs
+//!   seeds.csv      per corpus entry: executions as parent (n) and successes (s); see seeds.rs
+//!   trust.jsonl    ts-trust only: per-group trust posterior over time
 
 use std::fs::{self, File};
 use std::io::Write;
@@ -18,8 +20,8 @@ use libafl::fuzzer::{Evaluator, Fuzzer, StdFuzzer};
 use libafl::inputs::{BytesInput, HasTargetBytes};
 use libafl::monitors::NopMonitor;
 use libafl::mutators::Tokens;
-use libafl::observers::{HitcountsMapObserver, StdMapObserver};
-use libafl::schedulers::QueueScheduler;
+use libafl::observers::{CanTrack, HitcountsMapObserver, StdMapObserver};
+use libafl::schedulers::IndexesLenTimeMinimizerScheduler;
 use libafl::stages::StdMutationalStage;
 use libafl::state::{HasCorpus, HasExecutions, StdState};
 use libafl::{Error, HasMetadata, HasNamedMetadata};
@@ -29,6 +31,7 @@ use libafl_bolts::tuples::tuple_list;
 
 use fredbear::mutator::{FAMILIES, FamilyMutator, base_counts_in_window};
 use fredbear::policy::{Policy, PolicyConfig, PolicyKind, PriorSet};
+use fredbear::seeds::{SeedConfig, SeedPolicy, SeedScheduler, SeedStats, TrustMode, read_seed_prior, write_seed_table};
 use fredbear::toy;
 
 #[cfg(harness)]
@@ -96,6 +99,42 @@ struct Args {
     seed: u64,
     #[arg(long)]
     out: PathBuf,
+    /// Seed (corpus entry) scheduling policy; see src/seeds.rs.
+    #[arg(long, value_enum, default_value_t = SeedPolicy::Queue)]
+    seeds: SeedPolicy,
+    /// ts-transfer / ts-trust: old-version per-entry counts (name,n,s[,group]; several files
+    /// are summed per name, e.g. the seeds.csv of several old-version runs).
+    #[arg(long, num_args = 1..)]
+    seed_prior: Vec<PathBuf>,
+    /// Population prior Beta(a0, b0) on an entry's per-execution success probability.
+    #[arg(long, default_value_t = 1.0)]
+    seed_a0: f64,
+    #[arg(long, default_value_t = 5000.0)]
+    seed_b0: f64,
+    /// Most executions an entry's old counts are worth.
+    #[arg(long, default_value_t = 1000.0)]
+    seed_cap: f64,
+    /// ts-trust: prior Beta(a, b) on each group's fraction of entries whose old counts still hold.
+    #[arg(long, default_value_t = 1.0)]
+    trust_a: f64,
+    #[arg(long, default_value_t = 1.0)]
+    trust_b: f64,
+    /// ts policies: an entry's evidence (old counts and its own) fades by a factor e over this
+    /// many of its own executions, for the diminishing returns of a heavily fuzzed entry (0: off).
+    #[arg(long, default_value_t = 0.0)]
+    seed_decay: f64,
+    /// ts policies: rank entries by sampled successes per second rather than per execution.
+    #[arg(long)]
+    seed_cost: bool,
+    /// Wrap the seed policy in LibAFL's IndexesLenTimeMinimizerScheduler (AFL-style favoured
+    /// entries: the shortest entry for each covered map index; no calibration stage, so length
+    /// only), skipping a non-favoured pick with this probability. 0 never skips (default);
+    /// LibAFL's usual value is 0.95.
+    #[arg(long, default_value_t = 0.0)]
+    seed_minimizer: f64,
+    /// ts-trust: sample validity per entry (Thompson) or use the more likely hypothesis.
+    #[arg(long, value_enum, default_value_t = TrustMode::Sample)]
+    trust_mode: TrustMode,
 }
 
 fn main() -> Result<(), Error> {
@@ -122,6 +161,36 @@ fn main() -> Result<(), Error> {
         return Err(Error::illegal_argument(format!("{} already exists", args.out.display())));
     }
     fs::create_dir_all(&args.out)?;
+    let needs_seed_prior = matches!(args.seeds, SeedPolicy::TsTransfer | SeedPolicy::TsTrust);
+    if needs_seed_prior && args.seed_prior.is_empty() {
+        return Err(Error::illegal_argument(format!("--seeds {:?} needs --seed-prior", args.seeds)));
+    }
+    let mut old = std::collections::HashMap::new();
+    for p in &args.seed_prior {
+        for (k, v) in read_seed_prior(p).map_err(Error::illegal_argument)? {
+            let e = old.entry(k).or_insert(fredbear::seeds::OldCounts { n: 0.0, s: 0.0, group: v.group });
+            e.n += v.n;
+            e.s += v.s;
+        }
+    }
+    let seed_stats = std::rc::Rc::new(std::cell::RefCell::new(SeedStats::new(args.seed_decay)));
+    let trust_log = if args.seeds == SeedPolicy::TsTrust { Some(File::create(args.out.join("trust.jsonl"))?) } else { None };
+    let scheduler = SeedScheduler::new(
+        SeedConfig {
+            policy: args.seeds,
+            a0: args.seed_a0,
+            b0: args.seed_b0,
+            cap: args.seed_cap,
+            old,
+            trust_a: args.trust_a,
+            trust_b: args.trust_b,
+            cost: args.seed_cost,
+            trust_mode: args.trust_mode,
+        },
+        seed_stats.clone(),
+        args.seed,
+        trust_log,
+    );
 
     let (target, map): (fn(&[u8]), _) = match args.target.as_str() {
         "toy-v1" => (|d| toy::run(d, 1), unsafe {
@@ -132,8 +201,10 @@ fn main() -> Result<(), Error> {
         }),
         _ => (run_harness, unsafe { libafl_targets::std_edges_map_observer("edges") }),
     };
-    let observer = HitcountsMapObserver::new(map);
+    // Track covered indexes per entry: the minimizer scheduler needs them.
+    let observer = HitcountsMapObserver::new(map).track_indices();
     let mut feedback = MaxMapFeedback::new(&observer);
+    let scheduler = IndexesLenTimeMinimizerScheduler::with_skip_prob(&observer, scheduler, args.seed_minimizer);
     let mut objective = CrashFeedback::new();
     let mut state = StdState::new(
         StdRand::with_seed(args.seed),
@@ -145,7 +216,7 @@ fn main() -> Result<(), Error> {
     if let Some(dict) = &args.dict {
         state.add_metadata(Tokens::from_file(dict)?);
     }
-    let mut fuzzer = StdFuzzer::new(QueueScheduler::new(), feedback, objective);
+    let mut fuzzer = StdFuzzer::new(scheduler, feedback, objective);
     let mut mgr = SimpleEventManager::new(NopMonitor::new());
     let mut harness = |input: &BytesInput| {
         target(&input.target_bytes().to_slice());
@@ -168,6 +239,7 @@ fn main() -> Result<(), Error> {
         state.load_initial_inputs(&mut fuzzer, &mut executor, &mut mgr, &args.corpus)?;
     }
 
+    let initial_count = state.corpus().count_all();
     let start = Instant::now();
     // Wall-clock time when fuzzing starts (after the corpus has loaded): t = 0 in coverage.csv.
     // Lets scripts/coverage.py place each new queue/ input on the same clock by its mtime.
@@ -179,7 +251,8 @@ fn main() -> Result<(), Error> {
         gamma_prior: args.gamma_prior,
         gamma_data: args.gamma_data,
     };
-    let mutator = FamilyMutator::new(Policy::new(cfg, priors, args.seed), File::create(args.out.join("batches.jsonl"))?, start);
+    let mutator = FamilyMutator::new(Policy::new(cfg, priors, args.seed), File::create(args.out.join("batches.jsonl"))?, start)
+        .with_seed_stats(seed_stats.clone());
     let mut stages = tuple_list!(StdMutationalStage::new(mutator));
 
     // The t=0 row is the inherited corpus's own coverage; only later gains count for a policy.
@@ -196,6 +269,7 @@ fn main() -> Result<(), Error> {
             next_row = now.as_secs() + 1;
         }
     }
+    write_seed_table(&args.out.join("seeds.csv"), &state, &seed_stats.borrow(), initial_count)?;
     Ok(())
 }
 
