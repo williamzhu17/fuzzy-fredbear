@@ -17,6 +17,7 @@ import argparse
 import csv
 import json
 import os
+import resource
 import subprocess
 import sys
 import tempfile
@@ -24,13 +25,21 @@ from multiprocessing import Pool
 
 PROFDATA = "llvm-profdata-18"
 COV = "llvm-cov-18"
-IGNORE = r"fuzz/|replay_main"
+IGNORE = r"fuzz/|oss-fuzz/|replay_main"
 
 
 def replay(binary, paths, profraw):
     env = dict(os.environ, LLVM_PROFILE_FILE=profraw)
+    mb = int(os.environ.get("FREDBEAR_REPLAY_MEM_MB", "0"))
+
+    def limit():
+        # Cap the replay's address space (as fredbear --mem-limit-mb does) so an input that
+        # allocates gigabytes gets a failed malloc instead of OOM-killing the whole job.
+        if mb > 0:
+            resource.setrlimit(resource.RLIMIT_AS, (mb << 20, mb << 20))
+
     subprocess.run([binary], input="\n".join(paths) + "\n", text=True, env=env, check=True,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=limit)
 
 
 def totals(binary, profdata):
@@ -76,8 +85,11 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--times", default="0,300,600,900")
     ap.add_argument("--jobs", type=int, default=int(os.environ.get("SLURM_CPUS_PER_TASK", 4)))
+    ap.add_argument("--mem-limit-mb", type=int, default=0,
+                    help="address-space cap for every replay process (libtiff: 2560)")
     ap.add_argument("trials", nargs="+")
     a = ap.parse_args()
+    os.environ["FREDBEAR_REPLAY_MEM_MB"] = str(a.mem_limit_mb)
     times = [int(x) for x in a.times.split(",")]
 
     base = os.path.splitext(a.inherited)[0] + ".profdata"

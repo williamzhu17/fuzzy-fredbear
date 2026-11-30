@@ -7,11 +7,150 @@ relearns operator preferences within about a minute, and the choice matters litt
 statistics are the opposite case: there are thousands of inputs, and within one 15-minute
 campaign each gets too few executions to learn which are productive.
 
-Raw outputs are in `fuzzer/runs/seeds/` (git-ignored); the numbers below are the record. All runs
-are on libxml2 with the `xml` harness, on FarmShare through Slurm, with uniform operator choice so
-that only seed scheduling varies.
+Raw outputs are in `fuzzer/runs/seeds/` (git-ignored); the numbers below are the record.
+- Most runs are on libxml2 with the `xml` harness. P1 adds libpng and P2 adds libtiff.
+- Everything runs on FarmShare through Slurm.
+- Operator choice is uniform, so only seed scheduling varies.
 
-## Summary
+The file starts with the current direction and the evidence for it. The earlier summary and the
+experiments follow, oldest first.
+
+## Current direction (updated Nov 24, 2026): pooled parallel statistics tested; next, exhaustion
+
+**Question now.** Do per-input statistics transfer to the next release when they are pooled from
+*several parallel instances* fuzzing the previous release? Such instances are how large projects
+already fuzz each release (OSS-Fuzz/ClusterFuzz runs many machines per target). Experiment: C2.
+
+### Why: what the experiments so far show
+
+**1. With rich old statistics, transfer helps (E1–E7).**
+- The old counts came from 8 × 30 min of round-robin on the old version (4 CPU-hours, equal time
+  per input).
+- In E7 (pre-registered, 16 trials per arm), cost-transfer beat cost-ts on branches:
+
+  | Transition | cost-ts | cost-transfer | Ratio | A12 | Holm p |
+  |---|---|---|---|---|---|
+  | 2.14.5 → 2.14.6 | 88.4 | 134.7 | ×1.52 | 0.91 | 0.0001 |
+  | 2.14.6 → 2.15.0 | 76.8 | 98.1 | ×1.28 | 0.92 | 0.0001 |
+
+- The gain is as large under the two literature priors.
+
+**2. With the old statistics of one normal CI run, transfer does not help (C1).**
+- Here the counts come from the previous release's own campaign: one 15-minute cost-ts run.
+- Under every prior, cost-transfer did not beat a cost-ts rerun in any of the 6 comparisons per
+  prior (small, big, chain steps 1–4).
+- The three comparisons that survive Holm all favour the rerun:
+
+  | Prior | Set | Branches: cost-ts → transfer | Holm p |
+  |---|---|---|---|
+  | ours | chain step 4 | 11.2 → 6.6 | 0.047 |
+  | k1000 | chain step 2 | 22.5 → 7.6 | 0.037 |
+  | flat | chain step 3 | 17.8 → 5.9 | 0.043 |
+
+- Transfer still adds more inputs (+7–36% under ours), but they mostly do not reach new code.
+- libtiff (P2, same protocol, all three priors) replicates this: no advantage, Holm p ≥ 0.70.
+
+**3. The difference is the amount of evidence in the old counts, not the scheduler that produced
+it.** Each source of old counts was scored against M1's new-version round-robin, the ground truth
+for which inputs are productive on the new version. *Catch@10%* is the share of new-version
+successes produced by the top 10% of inputs as ranked by the old counts; random picking gives
+about 0.10. Script: `scripts/prior-quality.py`.
+
+| Old counts from | Inputs with ≥ 1 old success (small / big) | Catch@10% (small / big) |
+|---|---|---|
+| Round-robin, 8 × 30 min (the E1–E7 prior) | 519 / 405 | **0.57 / 0.37** |
+| One 15-min cost-ts run (C1) | 132 / 99 | **0.29 / 0.18** |
+| 8 cost-ts runs pooled | 487 / 383 | **0.52 / 0.32** |
+
+- One CI-length run picks out only about half as many of the productive inputs.
+- A cost-aware scheduler concentrates its time: half of its executions go to its top 10% of
+  inputs. It therefore gathers evidence on only about 100–140 inputs.
+- Pooling 8 such runs, with about the CPU time of the E1–E7 prior, recovers most of the gap,
+  because different instances favour different inputs.
+
+**4. Accumulating counts across releases does not fix it (C1 chain).**
+- At chain steps 2–4, transfer was summing the counts of 2–4 earlier releases. It still did not
+  beat the rerun.
+- Counts from older versions are partly out of date, and each run along the chain sees the
+  corpus through the same narrow view.
+- Parallel instances on the *same* release are fresh and see different inputs. That is the gap C2
+  tests.
+
+### C2 result (15-minute runs): positive direction, primary criterion not met
+
+Details and tables are in the C2 section below.
+- **Branches:** transfer beat the cost-ts rerun on both transitions:
+  - small: 38.8 vs 31.0 (×1.25), A12 0.62;
+  - big: 45.8 vs 38.0 (×1.20), A12 0.81;
+  - per lineage, 6 wins, 1 tie and 1 loss on each.
+  The pre-registered bar was Holm p < 0.05 on both tests for both transitions, and it was not met:
+  Holm-adjusted MW p 0.43 / 0.075, Wilcoxon p 0.16 / 0.16.
+- **Reversal from C1:** in C1, every Holm-significant comparison favoured the rerun.
+- **Inputs:** transfer kept ×1.42 and ×1.40 more inputs (Wilcoxon p 0.0078 on both, 8 of 8 lineages).
+- **Caveat: the pooled-rate control does almost as well** (×1.19 and ×1.13 over the rerun on
+  branches; transfer vs pooled ×1.05 and ×1.07, n.s.). Most of the gain comes from carrying over
+  how much each input was run plus the overall success rate, not from which inputs succeeded.
+- **The diagnostic matched its prediction:** the pooled 8-instance counts score catch@10% 0.53
+  and 0.32, against the predicted 0.52 and 0.32. One instance alone scores 0.27 and 0.18.
+
+### C2-long result (1-hour runs): null
+
+Details are in the C2-long subsection below.
+- **Branches gained at 3600 s, transfer vs rerun:**
+  - small: 7.2 vs 6.9;
+  - big: 33.5 vs 32.6;
+  - Holm p = 1.00 on both tests;
+  - per lineage, 4 wins, 3 losses and 1 tie on small, and 4 wins, 3 losses and 1 tie on big.
+- **The pooled control is no better:** 8.1 and 35.0 branches (n.s.).
+- **Inputs:** only inputs kept still differ (transfer ×1.43 and ×1.24; pooled ×1.44 and ×1.35).
+- **The 15-minute C2 signal does not survive longer runs.**
+- **Why it is not thin evidence this time:**
+  - The pooled 1-hour counts carry far more evidence (710 and 591 inputs with ≥ 1 success, vs
+    492 and 395 for 15 min).
+  - Yet they predict the new version no better: catch@10% 0.49 and 0.31, vs 0.53 and 0.32.
+  - After 8 CPU-hours on the old release, the merged corpus is near saturation on these small
+    releases: small gains only about 7 branches in an hour, whatever the policy.
+  - The inputs that were productive on the old release have had their productive neighbours
+    found and merged already. The remaining frontier is not where the old counts point. This
+    matches the exhaustion story, not thin evidence.
+
+### Where this leaves the direction (Nov 24, 2026)
+
+| Old counts from | Next-release result (branches) |
+|---|---|
+| Round-robin, 8 × 30 min, base corpus only (E7) | transfer ×1.28–1.52, Holm p 0.0001 |
+| One 15-min CI run (C1 libxml2, P2 libtiff) | no advantage; Holm-significant results favour the rerun |
+| 8 parallel 15-min runs, finds merged (C2) | transfer ahead (×1.20–1.25, 12 of 16 lineages), not significant; pooled control about as good |
+| 8 parallel 1-hour runs, finds merged (C2-long) | no advantage |
+
+- **E7's large gains needed two things at once:** rich old counts, and a next-release corpus
+  that did not yet contain what those counts point to. E7's corpus was the base corpus, and its
+  old counts came from separate round-robin runs.
+- **In every realistic setup, one of the two is missing.** Either the counts are thin (C1, P2), or
+  the same fuzzing that produced the counts already harvested what they point to (C2-long).
+- **What survives everywhere:** transfer and the pooled control keep 20–45% more inputs. This
+  rarely turns into coverage.
+- **Next idea (proposed, not started): X1, the exhaustion model.** It discounts an input's old
+  successes by how thoroughly its neighbourhood was already explored and merged. The patch is
+  sketched but not in the repository yet (an earlier draft lived in a temporary directory and
+  is gone). The C2-long data are the natural test bed: it would be
+  scored offline first, against step-1 outcomes, before any new runs.
+
+### Other threads
+
+- **P2 (libtiff, C1 protocol): null, like C1.** No prior gives transfer an advantage over the
+  rerun at step 1 (Holm p ≥ 0.70), and libtiff's gains vary widely between lineages. See "P2
+  results". Running libtiff at all needed `--recover`, `--mem-limit-mb` and a C++ exception guard.
+- **E8 (long campaigns):** C2-long is effectively a long-campaign test of the most favourable
+  realistic setup, and it was null. A separate E8 is not worth running unless X1 changes the
+  picture.
+- **X1 (exhaustion model):** not yet implemented in the repository. Proposed as the next step
+  (see above).
+- **libxml2 harness abort:** "pull/push parser roundtrip mismatch" has now occurred twice (C1
+  `k1000/big/s1/pooled-7`, C2-long `big/s1/transfer-1`). Not triaged.
+- **Power-schedule baseline:** deferred.
+
+## Earlier summary (Nov 21–22, 2026)
 
 As of Nov 21, 2026: M1 and E1–E6, libxml2, two transitions (2.14.5 → 2.14.6, 89 changed library
 lines; 2.14.6 → 2.15.0, a major release), 15-minute campaigns on the new version.
@@ -58,6 +197,15 @@ wrong shape. It also underrates entries found during a run by 4–6×. This may 
 and sets the size of the new-entries side effect. All arms in a comparison used the same prior, and
 the cost-aware gains come mostly from speed, but the transfer results have not been checked under a
 fitted prior.
+
+**Update, Nov 22 (E7, pre-registered):** cost-transfer beats cost-ts on both transitions.
+- Branches: ×1.52 on small and ×1.28 on big, A12 0.91–0.92, Holm p 0.0001.
+- The gain is as large under the two literature priors, Beta(1, 1000) and Beta(1, 1). Neither
+  helps cost-ts; Beta(1, 1) hurts it. So the hand-set prior was not what made transfer win.
+- But a cost-aware *pooled* control, which carries only the old executions and the overall old
+  rate and no per-input ranking, does as well as per-input transfer. The confirmed claim is
+  "carry over old statistics", not yet "carry over per-input statistics".
+- C1, P1 and P2 include the pooled arm.
 
 **Possible next steps.**
 - An exhaustion-aware model: θ_i decaying with its own executions, with old counts measuring
@@ -560,6 +708,576 @@ cost-trustmap vs cost-transfer, cost-shuf-trustmap vs cost-ts, and cost-trustmap
   enabled entry at each selection costs speed: 1,016 executions per second for ts against
   1,157 for queue.
 
+## Confirmation programme (from Nov 22, 2026)
+
+E1–E6 found that cost-aware Thompson sampling with old per-input counts (cost-transfer) beats
+cost-aware Thompson sampling from scratch (cost-ts). The experiments below test whether that
+holds up. The power-schedule baseline is deferred.
+
+| Question | Experiment |
+|---|---|
+| Is the effect real, as a pre-registered comparison? Does it depend on the hand-set prior? Is it per-input knowledge, under cost-awareness? | E7 |
+| Does it work when the old statistics come from a normal cost-ts run on the old version (as in CI), under each literature prior, and across a chain of releases? | C1 |
+| Does it persist in longer campaigns? | E8: the C1 protocol on small and big with a 2-hour next-version run; the prior is chosen from C1's results |
+| Does it generalise to another target? | P1: the C1 protocol on libpng 1.6.46 → 1.6.47, all three priors |
+| … and a third? | P2: the C1 protocol on libtiff 4.5.1 → 4.6.0 (105 changed library lines) and 4.6.0 → 4.7.0 (about 2,800), all three priors. The OSS-Fuzz harness `tiff_read_rgba_fuzzer.cc` is unchanged across both. New build (`targets/libtiff/build.sh`): zlib is the only external codec, the test images are the seeds, and the dictionary is our own `tiff.dict`. Three 1-hour base runs per old version, as for libpng and libxml2 |
+| Does transfer help when the old counts are pooled from 8 parallel instances on the old release? (added Nov 23, after C1) | C2, then C2-long with 1-hour runs if positive |
+| Any effect on crashes? | Crash counts from every run |
+| Can the trust model tell exhaustion from staleness? | X1: exhaustion-aware model |
+
+## E7: confirmation, prior sensitivity, and a cost-aware pooled control
+
+**Why.** cost-transfer vs cost-ts replicated in three jobs (E4–E6), but it was never a job's single
+pre-registered comparison. Every arm used the hand-set prior Beta(1, 5000), which may handicap
+cost-ts more than cost-transfer. And the pooled control (E4) was only run without cost-awareness.
+
+**Design** (realistic corpus as in E3–E6, 15 min per trial, all arms in one job, seeds as the outer
+loop). Arms per transition:
+
+| Arm | Seed policy | Population prior | Trials |
+|---|---|---|---|
+| cost-ts-ours | cost-ts | Beta(1, 5000) (ours) | 16 |
+| cost-transfer-ours | cost-transfer | Beta(1, 5000) | 16 |
+| cost-ts-k1000 / cost-transfer-k1000 | as above | Beta(1, 1000) (Karamcheti et al., AISec '18) | 8 each |
+| cost-ts-flat / cost-transfer-flat | as above | Beta(1, 1) (T-Scheduler, AsiaCCS '24) | 8 each |
+| cost-pooled-ours | cost-transfer with the pooled prior (`prior-*-pooled.csv`) | Beta(1, 5000) | 8 |
+
+None of the priors uses old-run information. The two from the literature are the fixed, hand-set
+priors those papers use for Thompson-sampling arms.
+
+**Pre-registered analysis** (fixed Nov 22, 2026, before the run):
+
+- **Primary:** cost-transfer-ours vs cost-ts-ours, branches gained at 900 s, two-sided Mann–Whitney,
+  A12, on all 16 trials per arm. Holm across the two transitions. The method "works" on a transition
+  if Holm p < 0.05 with A12 > 0.5.
+- **Secondary** (Holm across these five, per transition and outcome): cost-transfer vs cost-ts under
+  k1000 and under flat; cost-transfer-ours vs cost-pooled-ours; and cost-ts-k1000 vs cost-ts-ours and
+  cost-ts-flat vs cost-ts-ours (does a weaker prior help cost-ts?). These use seeds 1–8 only for the
+  ours arms, so all arms are compared on the same seeds.
+- Edges and inputs are reported for the same comparisons as supporting outcomes.
+
+**Results** (job 2010930, 144/144 trials ok; LLVM coverage job 2010931). Mean gains at 900 s:
+
+| Arm | n | small: branches | small: inputs | big: branches | big: inputs |
+|---|---|---|---|---|---|
+| cost-ts-ours | 16 | 88.4 | 229.8 | 76.8 | 286.7 |
+| cost-transfer-ours | 16 | **134.7** | **365.7** | **98.1** | **415.4** |
+| cost-ts-k1000 | 8 | 79.0 | 236.5 | 73.5 | 305.1 |
+| cost-transfer-k1000 | 8 | 134.1 | 399.5 | 102.4 | 440.9 |
+| cost-ts-flat | 8 | 53.6 | 184.9 | 61.9 | 263.5 |
+| cost-transfer-flat | 8 | 111.9 | 364.1 | 92.6 | 434.9 |
+| cost-pooled-ours | 8 | 122.9 | 365.6 | 104.0 | 443.9 |
+
+Primary (branches, 16 vs 16, Holm across the two transitions):
+
+| Transition | cost-transfer-ours vs cost-ts-ours | |
+|---|---|---|
+| small | 134.7 vs 88.4 (×1.52) | **A12 0.91, Holm p 0.0001** |
+| big | 98.1 vs 76.8 (×1.28) | **A12 0.92, Holm p 0.0001** |
+
+Edges agree (A12 0.93 and 0.96). **The pre-registered criterion is met on both transitions.**
+
+Secondary (seeds 1–8 for every arm; Holm across the five per transition and outcome):
+
+| Comparison | small: branches | small: inputs | big: branches | big: inputs |
+|---|---|---|---|---|
+| transfer vs ts, k1000 | **0.92, p 0.022** | **1.00, p 0.005** | 0.89, p 0.050 | **1.00, p 0.005** |
+| transfer vs ts, flat | **0.97, p 0.010** | **1.00, p 0.005** | 0.89, p 0.054 | **1.00, p 0.005** |
+| cost-transfer-ours vs cost-pooled-ours | 0.78, p 0.13 | 0.56, p 1.0 | 0.31, p 0.68 | **0.11, p 0.030** |
+| cost-ts-k1000 vs cost-ts-ours | 0.34, p 0.32 | 0.54, p 1.0 | 0.45, p 0.80 | 0.74, p 0.15 |
+| cost-ts-flat vs cost-ts-ours | **0.12, p 0.041** | **0.00, p 0.005** | 0.37, p 0.80 | 0.23, p 0.15 |
+
+(A12, Holm-adjusted p.)
+
+Findings:
+
+1. **The hand-set prior was not what made transfer win.** Under the two literature priors,
+   cost-transfer beats cost-ts by about as much as under ours: ×1.70 and ×2.09 on small branches,
+   ×1.39 and ×1.50 on big branches, and +57–97% inputs. All inputs comparisons give A12 1.00.
+   On big branches with only 8 trials per arm, the Holm p is 0.050–0.054.
+2. **A weaker prior does not help cost-ts.** k1000 is indistinguishable from ours. The flat prior
+   Beta(1, 1) is worse, significantly so on small: a mean of 0.5 makes every entry look excellent
+   until it has failed hundreds of times. So ours is, if anything, the favourable prior for cost-ts.
+3. **Most of the gain does not need per-input counts.** The cost-aware pooled control, where every
+   inherited entry gets the same old rate, matches cost-transfer. On small, branches are 122.9 vs
+   137.6 (p 0.13, not significant). On big, pooled is better on inputs (443.9 vs 411.8, p 0.030).
+   Pooled carries old-run information too: the inherited entries' number of executions and the
+   overall old rate. Its effect is mainly to rank inherited entries below new ones (E2 finding 3)
+   with high confidence, so cost-aware TS spends its time on the new finds. With cost-awareness
+   and 15-minute steps, **"carry over old statistics" is confirmed. "Carry over *per-input*
+   statistics" is not.** The per-input ranking was worth something in M1 (63% / 48% capture) and
+   in E4 without cost (small: 30.0 vs 11.4 branches). Here it is at most a small, non-significant
+   gain on small. C1 and E8 report the pooled arm as well, so this question stays open.
+
+## C1: old statistics from a normal cost-ts run, under each prior
+
+**Why.** Until now the old counts came from 8 × 30 min of round-robin on the old version
+(4 CPU-hours, even exposure per input). A real pipeline would have the previous campaign's own
+statistics instead. That campaign ran a normal scheduler for a CI-length slot, giving uneven
+counts concentrated on the inputs it favoured.
+
+**Protocol** (`scripts/chain-step.py`). Each lineage is one simulated pipeline, 8 lineages per
+setup:
+
+1. **Initial run (step 0):** plain cost-ts on the old version for 15 min, from the base corpus.
+2. **Next version (step 1):** two arms, paired by lineage, each 15 min, starting from the base
+   corpus plus that lineage's step-0 finds:
+   - **ts:** cost-ts rerun, with no statistics carried;
+   - **transfer:** cost-transfer, with that lineage's step-0 `seeds.csv` as the per-input counts.
+3. **Chain only:** steps 2–4 continue each arm's own lineage on the next release. The transfer
+   arm sums the counts from all of its earlier steps.
+
+Every run in a set, initial and next version and both arms, uses the same population prior.
+There is one set per prior: flat Beta(1, 1) (T-Scheduler), Beta(1, 1000) (Karamcheti et al.) and
+Beta(1, 5000) (ours).
+
+| Setup | Base corpus | Releases (step 0 first) |
+|---|---|---|
+| small | base-2.14.5 | 2.14.5 → 2.14.6 |
+| big | base-2.14.6 | 2.14.6 → 2.15.0 |
+| chain | base-2.14.6 | 2.15.0 → 2.15.1 → 2.15.2 → 2.15.3 → 2.15.4 |
+
+The harness files are unchanged across 2.15.0–2.15.4. Library changes per release are 14, 498,
+110 and 351 changed lines.
+
+**Pre-registered analysis** (fixed Nov 22, 2026, before the runs):
+
+- **Primary:** transfer vs ts, branches gained at 900 s, under the Beta(1, 5000) prior. One
+  comparison each for small step 1, big step 1, and chain steps 1–4 (six comparisons, Holm across
+  them). Each uses the two-sided Mann–Whitney test and A12, plus a Wilcoxon signed-rank test on
+  per-lineage differences, since the arms are paired.
+- **Secondary:** the same comparisons under Beta(1, 1000) and Beta(1, 1), each set Holm-corrected on
+  its own. Edges and inputs are reported as supporting outcomes.
+
+**Addendum after E7, before any C1 run** (Nov 22, 2026). In E7, the cost-aware pooled control
+matched cost-transfer (E7 finding 3). So from step 1 on, every set gets a third arm, paired by
+lineage like the others:
+
+- **pooled** (`chain-step.py --pooled`): cost-transfer, but each entry's old successes are replaced
+  by its old executions times the lineage's pooled old rate.
+
+It is analysed as an added secondary comparison, transfer vs pooled, with Holm within each set.
+The primary analysis is unchanged.
+
+Status:
+- Step 0 for all 9 sets, plus P1's 3 sets, is done: job 2011697, 96/96 trials.
+- Step 1 for all 12 sets, with the ts, transfer and pooled arms (288 trials), is running as job
+  2012572, packed with P2's six libtiff base runs. LLVM coverage is job 2012573.
+- Chain steps 2–4 follow step 1. Chain step 2 runs as job 2014011, together with P2 step 0.
+
+**Step 1 results** (jobs 2012572 and 2012573; 288/288 trials and coverage).
+- Mean gains at 900 s, 8 paired lineages per arm.
+- *A12 / p* is transfer vs ts: Mann–Whitney p, then the exact Wilcoxon signed-rank p on the
+  lineage pairs.
+- **Bold** marks p < 0.05 on both tests, before any correction.
+
+Branches (LLVM):
+
+| Set | ts | transfer | pooled | transfer vs ts: A12 / p |
+|---|---|---|---|---|
+| ours, small | 72.5 | 84.8 | 77.4 | 0.62 / 0.46, 0.22 |
+| ours, big | 60.2 | 77.4 | 76.8 | 0.73 / 0.13, 0.023 |
+| ours, chain s1 | 37.5 | 41.5 | 35.6 | 0.56 / 0.71, 0.31 |
+| ours, libpng | 11.4 | 16.1 | 16.6 | 0.45 / 0.75, 0.63 |
+| k1000, small | 69.2 | 57.2 | 39.1 | 0.48 / 0.92, 0.84 |
+| k1000, big | 57.2 | 65.1 | 63.0 | 0.60 / 0.53, 0.71 |
+| k1000, chain s1 | 37.6 | 35.9 | 36.1 | 0.45 / 0.79, 0.84 |
+| k1000, libpng | 13.6 | 14.4 | 18.6 | 0.59 / 0.54, 1.0 |
+| flat, small | 30.5 | 22.0 | 6.6 | 0.27 / 0.14, 0.25 |
+| flat, big | 58.2 | 56.5 | 46.0 | 0.48 / 0.92, 0.84 |
+| flat, chain s1 | 41.5 | 30.5 | 24.8 | 0.23 / 0.083, 0.20 |
+| flat, libpng | 13.4 | 11.2 | 12.4 | 0.42 / 0.63, 0.70 |
+
+Inputs gained:
+
+| Set | ts | transfer | pooled | transfer vs ts: A12 / p |
+|---|---|---|---|---|
+| ours, small | 208.2 | 280.6 | 254.9 | **1.00 / 0.0009, 0.0078** |
+| ours, big | 269.6 | 367.8 | 336.0 | **0.98 / 0.0014, 0.0078** |
+| ours, chain s1 | 211.6 | 276.5 | 270.0 | **0.99 / 0.0011, 0.0078** |
+| ours, libpng | 89.8 | 100.8 | 111.6 | 0.78 / 0.066, 0.063 |
+| k1000, small | 207.8 | 223.2 | 191.2 | 0.64 / 0.37, 0.38 |
+| k1000, big | 288.2 | 378.4 | 339.4 | **1.00 / 0.0009, 0.0078** |
+| k1000, chain s1 | 225.4 | 269.8 | 250.9 | 0.80 / 0.052, 0.039 |
+| k1000, libpng | 93.1 | 116.2 | 108.9 | **0.83 / 0.031, 0.031** |
+| flat, small | 165.6 | 140.5 | 136.1 | 0.20 / 0.052, 0.063 |
+| flat, big | 292.5 | 330.1 | 296.9 | 0.73 / 0.13, 0.15 |
+| flat, chain s1 | 206.5 | 208.4 | 197.5 | 0.42 / 0.64, 0.74 |
+| flat, libpng | 95.1 | 106.5 | 97.9 | 0.73 / 0.13, 0.078 |
+
+Findings so far (the primary test waits for chain steps 2–4):
+
+1. **With realistic old statistics, the branch gain mostly disappears.**
+   - Under ours, transfer leads cost-ts on branches in 3 of 4 sets: ×1.17 small, ×1.28 big, ×1.11
+     chain. Only big is close to significant (Wilcoxon p 0.023 before correction, Mann–Whitney
+     0.13).
+   - In E7 the gains were ×1.52 and ×1.28 with p ≈ 0.0001.
+   - Under k1000 and flat, branches are a wash or worse.
+2. **The input gain remains under ours and k1000.**
+   - Transfer adds +31–36% corpus entries under ours on all three libxml2 sets (8 of 8 lineages),
+     and under k1000 on big.
+   - These extra entries mostly don't reach new source branches: they are new edge or hit-count
+     patterns in code that was already covered.
+3. **Under the flat prior, transfer tends to hurt** (small: branches 22.0 vs 30.5, inputs 140.5 vs
+   165.6). Pooled is worst there (6.6 branches).
+   - The likely reason: with Beta(1, 1), every entry without history starts at a mean rate of 0.5.
+     Old counts (a few successes in thousands of executions) pin the inherited entries near zero,
+     so all the time goes to the step-0 finds and they get exhausted.
+4. **Why C1 is weaker than E1–E7.** In C1 the old counts come from one 15-minute cost-ts run. That
+   run concentrates its executions on the few entries it favoured and leaves most inherited
+   entries with n ≈ 0, so it holds far less per-input information than E7's 4 CPU-hours of even
+   round-robin. In a CI setting, transfer is only as good as the statistics the previous run left
+   behind.
+5. **libpng:** there is too little coverage to separate the arms. Every set gains 11–19 branches on
+   a corpus that is already near saturation, and min/max show most lineages at 9.
+6. **Pooled vs transfer:** no significant difference in any set, the same as in E7.
+
+**Chain step 2** (2.15.1 → 2.15.2, 14 changed library lines; job 2014011, 72/72 trials).
+Transfer's counts are now summed over two earlier runs.
+
+| Prior | Branches: ts / transfer / pooled | transfer vs ts | Inputs: ts / transfer / pooled | transfer vs ts |
+|---|---|---|---|---|
+| ours | 19.4 / 12.1 / 25.4 | A12 0.26, p 0.11 / 0.16 | 150.5 / 184.8 / 198.9 | A12 0.89, p 0.010 / 0.055 |
+| k1000 | 22.5 / 7.6 / 12.6 | **A12 0.09, p 0.006 / 0.031** | 151.4 / 153.9 / 163.8 | 0.55, p 0.75 / 0.88 |
+| flat | 22.8 / 29.6 / 33.8 | 0.65, p 0.34 / 0.82 | 136.4 / 162.6 / 169.4 | 0.75, p 0.10 / 0.039 |
+
+(p values are Mann–Whitney / Wilcoxon, uncorrected.)
+
+- At step 2, per-input transfer gets *fewer* branches than the cost-ts rerun under ours and k1000.
+  Under k1000 the difference is significant before correction.
+- Under ours, transfer is also behind pooled (12.1 vs 25.4, Mann–Whitney p 0.007).
+- Pooled is the best arm on branches under ours and flat.
+- A plausible mechanism: the summed counts mark the entries that the earlier runs worked hardest
+  as low-rate, and also those runs' finds, now exhausted. Transfer then spends its time on whatever
+  is left, which on a 14-line change is mostly code that is already covered. Steps 3–4 will show
+  whether this is a trend or noise.
+
+**Chain step 3** (2.15.2 → 2.15.3, 110 changed lines; job 2014105, 72/72 trials).
+
+| Prior | Branches: ts / transfer / pooled | transfer vs ts | Inputs: ts / transfer / pooled | transfer vs ts |
+|---|---|---|---|---|
+| ours | 14.2 / 15.6 / 14.9 | 0.52, p 0.92 / 0.82 | 124.4 / 147.6 / 139.5 | 0.81, p 0.041 / 0.063 |
+| k1000 | 18.0 / 12.2 / 15.9 | 0.35, p 0.34 / 0.34 | 125.8 / 124.2 / 142.4 | 0.47, p 0.87 / 1.0 |
+| flat | 17.8 / 5.9 / 15.0 | **0.09, p 0.007 / 0.008** | 122.0 / 114.8 / 118.5 | 0.34, p 0.29 / 0.47 |
+
+- Under ours, branches are a tie and transfer has more inputs.
+- Under flat, transfer is significantly worse on branches (before correction).
+
+**Chain step 4** (2.15.3 → 2.15.4, 351 changed lines; job 2014255, 72/72 trials).
+
+| Prior | Branches: ts / transfer / pooled | Inputs: ts / transfer / pooled |
+|---|---|---|
+| ours | 11.2 / 6.6 / 6.2 | 132.8 / 141.9 / 136.0 |
+| k1000 | 10.4 / 15.8 / 8.9 | 113.0 / 101.5 / 109.8 |
+| flat | 9.6 / 10.2 / 12.5 | 111.6 / 109.8 / 129.4 |
+
+### C1 verdict (pre-registered primary)
+
+Transfer vs ts, branches at 900 s, Holm across the six comparisons:
+
+| Set | ours | | k1000 | | flat | |
+|---|---|---|---|---|---|---|
+| | ts → transfer | Holm p (MW / Wilcoxon) | ts → transfer | Holm p | ts → transfer | Holm p |
+| small s1 | 72.5 → 84.8 | 1.0 / 0.66 | 69.2 → 57.2 | 1.0 / 1.0 | 30.5 → 22.0 | 0.56 / 1.0 |
+| big s1 | 60.2 → 77.4 | 0.57 / 0.12 | 57.2 → 65.1 | 1.0 / 1.0 | 58.2 → 56.5 | 1.0 / 1.0 |
+| chain s1 | 37.5 → 41.5 | 1.0 / 0.66 | 37.6 → 35.9 | 1.0 / 1.0 | 41.5 → 30.5 | 0.42 / 0.98 |
+| chain s2 | 19.4 → 12.1 | 0.57 / 0.63 | 22.5 → 7.6 | **0.037** / 0.19 | 22.8 → 29.6 | 1.0 / 1.0 |
+| chain s3 | 14.2 → 15.6 | 1.0 / 0.82 | 18.0 → 12.2 | 1.0 / 1.0 | 17.8 → 5.9 | **0.043 / 0.047** |
+| chain s4 | 11.2 → 6.6 | 0.49 / **0.047** | 10.4 → 15.8 | 0.45 / 0.86 | 9.6 → 10.2 | 1.0 / 1.0 |
+
+**The pre-registered criterion is not met.**
+- When the old statistics come from a normal 15-minute cost-ts campaign, cost-transfer does not
+  beat a cost-ts rerun on branches in any set, under any prior.
+- Every comparison that survives Holm favours ts: ours at chain step 4 (Wilcoxon), k1000 at step 2
+  (Mann–Whitney), and flat at step 3 (both tests).
+- What does hold under ours is the input count. Transfer adds corpus entries on 5 of the 6 sets
+  (+7–36%, significant on small, big and chain s1). Those entries mostly do not reach new source
+  branches.
+
+Read with E7, this narrows the claim. Old per-input statistics help when they are rich and evenly
+spread: E1–E7 used 4 CPU-hours of round-robin on the old version. They do not help when they come
+from one short, concentrated campaign of the same scheduler, which is the realistic CI setting.
+In that setting, the scheduler's own counts are dominated by:
+- entries it has already exhausted, which are then marked as low-rate;
+- entries it never ran, which stay at n = 0.
+
+Neither tells the next run much about the new version. Over the chain, the summed counts may also
+grow stale. The decay option (E3) and the exhaustion model (X1) are aimed at exactly this, and
+are the natural next things to try in this protocol.
+
+**Why C1's old counts help less than E7's (measured, Nov 23).**
+- Each source of old counts is scored against M1's new-version round-robin: 8 × 30 min, equal
+  executions per input. The scores cover the inherited inputs that M1-new ran (4,387 small,
+  4,981 big).
+- Each input is ranked by its smoothed old rate, (s + 0.5)/(n + 5000).
+- *capture@10%* is the share of new-version successes produced by the top 10% of that ranking.
+- Single-run rows are averaged over the 8 lineages.
+- Script: `scripts/prior-quality.py`.
+
+| Transition | Old source | Top 10% inputs' share of old executions | Inputs with ≥ 1 old success | capture@10% | Spearman |
+|---|---|---|---|---|---|
+| small | M1 old round-robin, 8 × 30 min (≈ E1–E7's prior) | 17% | 519 | **0.57** | 0.61 |
+| small | C1 step 0, one 15-min cost-ts run (ours) | 51% | 132 | **0.29** | 0.56 |
+| small | the same, k1000 / flat | 33% / 25% | 144 / 132 | 0.30 / 0.30 | 0.57 / 0.56 |
+| small | C1 step 0, all 8 cost-ts runs pooled (ours) | 43% | 487 | 0.52 | 0.63 |
+| big | M1 old round-robin | 23% | 405 | **0.37** | 0.51 |
+| big | C1 step 0, one cost-ts run (ours) | 55% | 99 | **0.18** | 0.50 |
+| big | the same, k1000 / flat | 40% / 31% | 108 / 96 | 0.18 / 0.19 | 0.50 / 0.50 |
+| big | C1 step 0, 8 runs pooled (ours) | 48% | 383 | 0.32 | 0.55 |
+
+1. **One CI-length run identifies only half as many of the new version's productive inputs.**
+   capture@10% is 0.29 vs 0.57 on small and 0.18 vs 0.37 on big. Random selection gives about
+   0.10.
+2. **The cause is the amount of evidence, not the scheduler.** One run gives successes on only
+   99–144 inputs, against 405–519. Pooling 8 cost-ts runs, with as many CPU-hours as the
+   round-robin prior, recovers almost all of the gap (0.52 and 0.32).
+3. **Cost-ts concentrates its executions.** Under ours, the top 10% of inputs get 51–55% of them,
+   against 17–23% under round-robin. A flatter prior concentrates less, but predicts no better.
+4. **Spearman barely differs** (0.50–0.57 vs 0.51–0.61). The coarse ordering survives. What one
+   short run loses is the identity of the top inputs, which is what an exploiting scheduler acts
+   on.
+5. **Correction to an earlier statement.** One run does *not* leave more inputs at n = 0 than
+   round-robin did: 35% (small) and 52% (big) in both. That set is almost the same in both sources
+   and is mostly inputs that were not in the old run's corpus.
+   - Those inputs have the *highest* new-version rate (6.7e-4 small and 4.3e-4 big, against about
+     1e-4 for inputs the old run executed).
+   - Every transfer arm leaves them at the population prior. This is a small, separate point in
+     favour of the trust or decay machinery.
+6. **There is only weak evidence of exhaustion.** Inputs run 10k–100k times in step 0 show 4e-4
+   in that run, but 1.4–1.6e-3 when fuzzed fresh on the new version: 3–4× lower. Inputs run 1k–10k
+   times show about 1.5× lower. But only 2–5 inputs per run fall in the top bin, so exhaustion is
+   not the main story. Thin evidence is.
+
+**libtiff timeouts.** LibAFL's default executor timeout is 5 s, and fredbear exits on the first
+timeout. With that default, 33 of P2's 48 step-0 trials ended early (median end 785 of 900 s,
+earliest 147 s).
+- fredbear now has `--timeout-ms` (default 5000, so existing behaviour is unchanged).
+- A test with 25 s, the timeout OSS-Fuzz gives libFuzzer (`runs/seeds/p2-t25`, 8 trials), still
+  lost 4 of 8 trials at 455–808 s. These are genuine hangs, not slow inputs.
+- P2 therefore needs fredbear to survive timeouts and crashes.
+
+**Fix: `--recover` and `--mem-limit-mb`** (decided Nov 23, 2026).
+- `targets/harness_shim.c` gives each input a CPU-time budget (`ITIMER_PROF`, user plus system
+  time) and catches crash signals on an alternate stack.
+- On either event it `siglongjmp`s out of the harness and returns Timeout or Crash to LibAFL.
+  - Hangs are kept out of the corpus: the coverage map is cleared.
+  - Crashes go to `crashes/`.
+  - Counts are written to `recovered.txt`.
+- `--mem-limit-mb` sets `RLIMIT_AS`, as libFuzzer's malloc limit does.
+- A first version timed user CPU only. It still lost 4 of 8 trials (`runs/seeds/p2-rec-v1`). Those
+  trials were allocating 5–10 GB, and page faults are system time, so LibAFL's wall-clock backstop
+  fired first.
+- With user plus system time, `--timeout-ms 1000` and `--mem-limit-mb 2560` (OSS-Fuzz's limit),
+  all 8 test trials ran their full 900 s (`runs/seeds/p2-rec`). Each recovered from 0–2 hangs, with
+  peak RSS of 1.8–2.4 GB.
+- P2 uses these three flags in every run and arm (`chain-step.py --extra`).
+- The libxml2 and libpng experiments ran without them. Results with and without the flags differ
+  only in trials that hit a hang or crash.
+- The first P2 step 0 is kept in `runs/seeds/p2-v1`, unused. P2 step 0 was rerun as job 2015015.
+
+**P2 step 1, first attempt (job 2015059): two more failures.**
+- 9 of 144 trials died. Their logs (`slurm-logs/2015059/<task>.log`) show two causes:
+  - 7 trials: "Rust cannot catch foreign exceptions". libtiff's harness is C++. Under the memory
+    limit, `new` throws `std::bad_alloc`, and the exception cannot unwind through the Rust frames
+    above the harness, so the process aborts. Five of these were lineage 1 (`ours`, both
+    transitions), and died within 25–40 s, while loading lineage 1's step-0 finds.
+  - 1 trial (`ours/a` ts-1, at 39 s): the Rust side itself failed an allocation (`OutOfMemory`)
+    under the 2560 MB cap.
+  - 1 trial (`k1000/a` ts-1, at 884 s): SIGSEGV with no message, at the cap (peak RSS 2.5 GB).
+    Cause not identified.
+  - The list is in `runs/seeds/p2/s1-failed.txt`.
+- Fix: `targets/cxx_guard.cc` calls the harness inside `try`/`catch`. The libtiff build links it
+  and compiles the shim with `-DFREDBEAR_CXX_GUARD`. A caught exception counts as an
+  out-of-memory input: its coverage map is cleared (like a hang), and it is counted as `ooms` in
+  `recovered.txt`. C targets are unchanged.
+- The coverage job (2015060) was OOM-killed: replays have no memory cap, and some libtiff inputs
+  allocate several GB. `coverage.py --mem-limit-mb` now caps each replay's address space.
+  Coverage for the 135 surviving trials was redone with 2560 MB, the same cap as fuzzing (job
+  2017357, all OK).
+- Smoke test of the guarded binary on the worst case (`ours/b` lineage 1, job 2017355):
+  - At 2560 MB it still aborted while loading the corpus. The Rust side's own 1 MB allocation
+    failed, because that lineage's corpus plus the harness's allocations do not fit.
+  - At 3584 MB it ran the full 120 s, recovering 2 hangs.
+- **Rerun:** every arm of each affected lineage was moved to `runs/seeds/p2/s1-v1` and rerun at
+  3584 MB with the guarded binary, coverage included (15 trials, jobs 2017579/2017580). The
+  lineages are k1000/a 1 and ours/a 1, and ours/b 1, 4 and 8. Rerunning all arms keeps every
+  lineage's arms paired under the same cap. All other P2 trials ran at 2560 MB.
+
+**Truncated trials.** fredbear exits on the first crash or timeout (LibAFL's default executor
+timeout; there is no restarting manager).
+- In step 1, `c1/k1000/big/pooled-7` crashed at 684 s. The libxml2 harness aborted with "pull/push
+  parser roundtrip mismatch", and the input is in its `crashes/`. That trial's 900-s values are
+  its values at 684 s.
+- The libtiff base run `base-4.6.0-3` hit a timeout at 1,207 s (LibAFL exit 55). It is kept as part
+  of P2's base corpus.
+
+### P2 results: libtiff, C1 protocol (step 1)
+
+- Setups: a is 4.5.1 → 4.6.0, b is 4.6.0 → 4.7.0. Branches gained at 900 s, mean over 8
+  lineages.
+- All 144 trials ran to 900 s, with 232 hangs recovered and no crashes or out-of-memory inputs.
+- Primary: transfer vs ts, Holm across a and b for each prior.
+
+| Prior | Set | ts | transfer | pooled | transfer vs ts | Holm p (MW / Wilcoxon) |
+|---|---|---|---|---|---|---|
+| ours | a | 129.0 | 122.4 | 148.6 | ×0.95, A12 0.61 | 0.80 / 0.70 |
+| ours | b | 102.1 | 87.8 | 104.9 | ×0.86, A12 0.37 | 0.80 / 0.70 |
+| k1000 | a | 160.4 | 199.0 | 188.9 | ×1.24, A12 0.50 | 1.00 / 1.00 |
+| k1000 | b | 84.1 | 88.6 | 78.4 | ×1.05, A12 0.48 | 1.00 / 1.00 |
+| flat | a | 68.9 | 92.8 | 72.5 | ×1.35, A12 0.55 | 1.00 / 0.77 |
+| flat | b | 13.4 | 28.4 | 48.8 | ×2.12, A12 0.57 | 1.00 / 0.77 |
+
+- **No prior meets the primary.** libtiff gains vary widely between lineages (within one arm,
+  e.g. 39–405 branches), so the mean ratios are noise. A12 stays near 0.5 everywhere.
+- **Inputs kept:** transfer keeps a few more inputs than ts (×1.12–1.47), but none of these
+  differences is significant after Holm.
+- **The one nominal result** is pooled vs ts under flat on b: 48.8 vs 13.4 branches, MW p 0.040,
+  unadjusted.
+- **Reading:** libtiff replicates C1's libxml2 result. With one 15-minute CI run's counts,
+  transfer does not beat a cost-ts rerun.
+
+## C2: old statistics pooled from parallel fuzzing instances
+
+**Why.** In C1 a single 15-minute cost-ts run left counts too thin to help (see "Why C1's old
+counts help less than E7's"). Summing 8 such runs recovers most of the predictive value
+(capture@10%: 0.52 vs 0.29 on small, 0.32 vs 0.18 on big). Large projects already fuzz each
+release on many machines at once (OSS-Fuzz/ClusterFuzz), so pooling per-input counts across
+parallel instances is a realistic source of old statistics. C1's chain showed that summing counts
+across *releases* does not help.
+
+**Protocol** (`scripts/chain-step.py --workers 8`). 8 lineages per setup, prior Beta(1, 5000)
+everywhere.
+1. **Initial release (step 0):** each lineage runs 8 parallel instances of normal cost-ts on the
+   old version, 15 min each, from the base corpus. The seeds are 10000 + 100·l + w.
+2. **Next release (step 1):** the instances' finds are merged into the corpus, as a corpus sync at
+   the end of a parallel campaign does. Then three single 15-minute runs, paired by lineage:
+   - **ts:** a cost-ts rerun, no counts;
+   - **transfer:** cost-transfer with the per-input counts summed over all 8 instances;
+   - **pooled:** the pooled-rate control.
+
+| Setup | Base corpus | Releases |
+|---|---|---|
+| small | base-2.14.5 | 2.14.5 → 2.14.6 |
+| big | base-2.14.6 | 2.14.6 → 2.15.0 |
+
+**Pre-registered analysis** (fixed Nov 23, 2026, before the runs):
+- **Primary:** transfer vs ts, branches gained at 900 s, on small and big. Holm across the two.
+  Reported with both the two-sided Mann–Whitney test and the exact Wilcoxon signed-rank test on
+  lineage pairs. The method works in this setting if both tests give Holm p < 0.05 with
+  transfer ahead.
+- **Secondary:** transfer vs pooled, and inputs gained, with Holm within each family.
+- **Diagnostic:** `scripts/prior-quality.py` scores of the pooled 8-instance counts. These should
+  match the 0.52 and 0.32 measured from C1's 8 independent step-0 runs.
+
+**Results** (step 0: job 2015413; step 1: 2017334; coverage: 2017335; all 128 + 48 + 48 tasks
+finished without failures). Gains over the merged corpus at 900 s, 8 lineages; mean values:
+
+| Set | Outcome | ts | transfer | pooled | transfer vs ts | Wilcoxon p | transfer vs pooled |
+|---|---|---|---|---|---|---|---|
+| small | branches | 31.0 | 38.8 | 37.0 | ×1.25, A12 0.62 | 0.078 | ×1.05, p 0.79 |
+| small | lines | 16.9 | 22.8 | 21.5 | ×1.35, A12 0.68 | 0.047 | ×1.06, p 0.66 |
+| small | inputs | 161 | 229 | 223 | ×1.42, A12 0.97 | 0.0078 | ×1.03, p 0.88 |
+| big | branches | 38.0 | 45.8 | 42.9 | ×1.20, A12 0.81 | 0.078 | ×1.07, p 0.47 |
+| big | lines | 57.6 | 60.0 | 57.5 | ×1.04, A12 0.45 | 0.95 | ×1.04, p 0.61 |
+| big | inputs | 236 | 329 | 346 | ×1.40, A12 1.00 | 0.0078 | ×0.95, p 0.10 |
+
+- **Primary** (transfer vs ts, branches at 900 s, Holm over small and big): MW p 0.43 and 0.075;
+  Wilcoxon p 0.16 and 0.16. **Not met.**
+- **Per-lineage branch differences** (transfer − ts):
+  - small: +15 −10 +27 +9 0 +1 +6 +12;
+  - big: +5 +21 0 +9 +1 +17 +14 −1.
+- **Over time:** transfer is ahead at every coverage time.
+
+  | Set | 300 s | 600 s |
+  |---|---|---|
+  | small | 18.6 vs 10.5 | 32.2 vs 18.9 (Wilcoxon p 0.031) |
+  | big | 22.9 vs 17.6 | 36.5 vs 29.9 (Wilcoxon p 0.047) |
+
+  The Wilcoxon p values are unadjusted, and these times are not part of the primary.
+- **Pooled vs ts:** branches ×1.19 and ×1.13 (n.s.); inputs ×1.39 and ×1.47 (Wilcoxon p 0.0078
+  on both). The pooled control reproduces most of transfer's gain.
+- **Diagnostic** (`scripts/prior-quality.py`): the pooled 8-instance counts score capture@10%
+  0.53 (small) and 0.32 (big), as predicted (0.52 and 0.32 from C1's 8 independent runs). One
+  instance alone scores 0.27 and 0.18.
+- **Absolute gains are smaller than C1's** because the step-1 corpus already contains 8
+  instances' finds.
+
+**Reading.**
+- With pooled parallel counts, the sign flips from C1. Transfer is ahead of the rerun on both
+  transitions, in 12 of 16 lineages, and it keeps 40% more inputs.
+- The branch effect is too small to clear the pre-registered bar with 8 lineages.
+- The pooled-rate control is about as good. So the evidence supports "carry over the old
+  executions and the overall rate" more than "carry over which inputs succeeded".
+- This meets the "positive signs" condition for the 1-hour follow-up.
+
+**C2-long** (started Nov 23, 2026, `runs/seeds/c2long`). The same design with 1-hour runs for both
+releases (`--secs 3600 --times 0,900,1800,2700,3600`): 128 CPU-hours for step 0 plus 48 for step 1.
+- Step 0 is job 2017574 (12 CPUs, leaving room for the libtiff reruns).
+- Step 1 and coverage are submitted automatically when it finishes.
+- The pre-registered analysis is unchanged, at 3600 s.
+
+### C2-long results (1-hour runs)
+
+- **Jobs:** step 0 is 2017574 (128 × 1 h, all OK); step 1 is 2019187 (48 × 1 h); coverage is
+  2019188.
+- **One truncated trial:** `big/s1/transfer-1` hit the known libxml2 harness abort ("pull/push
+  parser roundtrip mismatch") at 715 s. Its later values are its 715-s values. Leaving out big
+  lineage 1 changes nothing: 35.1 vs 33.1.
+- Gains over the merged corpus, mean over 8 lineages:
+
+| Set | Outcome | ts | transfer | pooled | transfer vs ts | Wilcoxon p | transfer vs pooled |
+|---|---|---|---|---|---|---|---|
+| small | branches @3600 | 6.9 | 7.2 | 8.1 | ×1.05, A12 0.49 | 0.84 | ×0.89, p 0.81 |
+| small | inputs @3600 | 141 | 202 | 203 | ×1.43, A12 0.98 | 0.0078 | ×0.99 |
+| big | branches @3600 | 32.6 | 33.5 | 35.0 | ×1.03, A12 0.54 | 0.66 | ×0.96, p 0.84 |
+| big | inputs @3600 | 328 | 408 | 445 | ×1.24, A12 0.86 | 0.11 | ×0.92 |
+
+- **Primary** (Holm over small and big): p = 1.00 on both tests. **Not met.**
+- **Per-lineage branch differences** (transfer − ts):
+  - small: −4 +5 +13 −12 0 +1 −10 +10;
+  - big: −7 +12 +8 −11 +13 +3 −11 0.
+- **Branches over time** (transfer vs ts):
+
+  | Set | 900 s | 1800 s | 2700 s |
+  |---|---|---|---|
+  | small | 1.2 vs 2.8 | 2.4 vs 3.8 | 3.9 vs 6.1 |
+  | big | 24.4 vs 21.2 | 27.9 vs 26.8 | 30.2 vs 29.6 |
+
+  No time shows a significant difference.
+- **Diagnostic** (`scripts/prior-quality.py`):
+
+  | Counts | Inputs with ≥ 1 success (small / big) | Catch@10% (small / big) |
+  |---|---|---|
+  | 1-hour, 8 instances pooled | 710 / 591 | 0.49 / 0.31 |
+  | 1-hour, one instance | — | 0.34 / 0.21 |
+
+  More evidence than the 15-minute pool, but no better prediction. (The ground truth is M1's
+  round-robin from the base corpus, not the merged step-1 corpus.)
+- **Reading:**
+  - 8 CPU-hours of old-release fuzzing leave little for the next release to find on these
+    transitions (small: about 7 branches per hour).
+  - The finds that the old counts would steer towards are already in the merged corpus.
+  - The 15-minute C2 signal was the early part of that same harvest, and it disappears once the
+    old campaign is long enough.
+
+## Crashes
+
+No trial in M1 or E1–E6 produced a crash: zero files in `crashes/` across about 540 trials on both
+transitions. The fuzzing builds use SanitizerCoverage only, with no AddressSanitizer or
+UndefinedBehaviorSanitizer, so only hard crashes such as segfaults would register. Fifteen-minute
+campaigns on mature libxml2 releases find none. Bug finding therefore cannot be compared with
+these builds. That would need sanitizer builds, or a benchmark with known bugs such as Magma, which
+includes libxml2 and libpng. Coverage remains the only outcome.
+
+**Update (C1).** E7 and C1 step 1 add about 530 more libxml2/libpng trials, with one crash:
+`c1/k1000/big/s1/pooled-7` at 684 s on 2.15.0. The harness's own consistency check aborted with
+"pull/push parser roundtrip mismatch", meaning the push parser and the pull parser disagreed on
+the same input. That is a correctness discrepancy, not a memory error. It has not been triaged.
+One crash cannot separate the arms.
+
+Since fredbear exits at the first crash or timeout, these events also cut trials short. Before
+long campaigns (E8), it should keep fuzzing after a crash, by restarting or forking.
+
 ## Reproducing
 
 All commands run from `fuzzer/` on FarmShare; outputs go to `runs/seeds/` (git-ignored). The task
@@ -583,3 +1301,18 @@ files there list every trial's exact command:
   `scripts/analyze.py runs/seeds/e<k>/<t> --planned <pairs>`, using each section's planned
   comparisons, for example E4:
   `--planned ts-transfer:pooled,cost-transfer:ts-transfer,cost-transfer:queue,cost-ts:queue`.
+- **C1, P1, P2, C2, C2-long (CI-style lineages):** `scripts/chain-step.py <step> --root <dir>
+  --base <v> --versions <v0>,<v1>,... --prior <a0>:<b0>` writes each step's `tasks.txt` and
+  `coverage-tasks.txt`. Run step k only after step k − 1.
+  - Extra flags: `--pooled` adds the pooled-rate arm, and `--workers 8` gives step 0 eight
+    parallel instances (C2).
+  - C2-long adds `--secs 3600 --times 0,900,1800,2700,3600`.
+  - For libpng and libtiff: `--target png|tiff`.
+  - libtiff also needs `--extra '--recover --timeout-ms 1000 --mem-limit-mb 2560'`. Its coverage
+    tasks need `--mem-limit-mb` too.
+  - The combined task files are `runs/seeds/{c1,p1,p2,c2,c2long}/s<k>-tasks.txt`.
+  - Submit with `slurm/pack.sbatch` as above.
+  - Analyse with `scripts/chain-analyze.py <root> <step> [--time <s>] [--holm <root>:<step> ...]`.
+  - Prior quality: `scripts/prior-quality.py`.
+- **libtiff builds:** `targets/libtiff/build.sh <v>`, and `COV=1 targets/libtiff/build.sh <v>` for
+  the coverage replay. The build links `targets/cxx_guard.cc`.

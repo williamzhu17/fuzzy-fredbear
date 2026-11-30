@@ -184,11 +184,22 @@ successes `s`, parent name), which is also the format `--seed-prior` reads.
 | `--seed-cost` | Rank by sampled successes per second instead of per execution (the best setting found) |
 | `--seed-decay <tau>` | Fade an entry's evidence over its own executions (did not help) |
 | `--seed-minimizer <p>` | Wrap in LibAFL's `IndexesLenTimeMinimizerScheduler`, skipping non-favoured entries with probability p (0.95 is LibAFL's usual value; 0 = never skip) |
+| `--timeout-ms <ms>` | Per-execution timeout (default 5000, LibAFL's default). Without `--recover`, an input that runs longer ends the run (LibAFL exits with status 55) |
+| `--recover` | Survive hangs and crashes (harness target): each input gets `--timeout-ms` of CPU time, enforced in `targets/harness_shim.c` (user plus system CPU time via SIGPROF, crash signals on an alternate stack, `siglongjmp` out). A hang returns Timeout and is kept out of the corpus; a crash returns Crash and is saved to `crashes/`; a C++ exception from the harness (C++ targets link `targets/cxx_guard.cc`) returns Oom and is kept out of the corpus. Counts go to `recovered.txt`. LibAFL's wall-clock timeout becomes a 4× backstop |
+| `--mem-limit-mb <mb>` | Cap the process's address space (`RLIMIT_AS`; 0 = no cap, the default), so a huge allocation fails instead of exhausting the node, as libFuzzer's malloc limit does. libtiff runs use 2560 (OSS-Fuzz's limit). `scripts/coverage.py --mem-limit-mb` applies the same cap to replays |
 
 Scripts: `scripts/seed-tasks.sh` (trial lines; `BIN`, `NAMES`, `EXTRA_CORPUS` env overrides),
 `scripts/seed-stats.py` (per-input concentration and old→new transfer), `scripts/changed-reach.py`
 (which inputs execute lines changed between two versions), `scripts/seed-priors.py` (the prior
-files and corpus lists of the experiments).
+files and corpus lists of the experiments), `scripts/chain-step.py` (CI-style lineages: a cost-ts
+run on the old version, then ts / transfer / pooled arms on each next release) and
+`scripts/chain-analyze.py` (their paired analysis, with an exact Wilcoxon signed-rank test), and
+`scripts/prior-quality.py` (how well old per-input counts predict new-version productivity).
+
+libtiff (`targets/libtiff/build.sh <version>`; `COV=1` for the coverage replay) uses the OSS-Fuzz
+harness `tiff_read_rgba_fuzzer.cc`, with zlib as the only external codec and the test images as
+seeds. It needs `--recover --timeout-ms 1000 --mem-limit-mb 2560` (some inputs hang or allocate
+gigabytes). Its harness is C++, so the build also links `targets/cxx_guard.cc`.
 
 The edge observer always tracks covered indexes per entry and the scheduler is always wrapped in
 the minimizer (with skip probability 0 unless `--seed-minimizer` is given), so `--seeds queue`

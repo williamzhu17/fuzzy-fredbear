@@ -18,7 +18,7 @@ trap 'rm -rf "$LOCAL"' EXIT
 /usr/bin/time -v -o "$LOCAL/time.txt" "$@" --out "$LOCAL/run"
 STATUS=$?
 mkdir -p "$OUT/new"
-for f in coverage.csv batches.jsonl start_epoch crashes seeds.csv trust.jsonl; do
+for f in coverage.csv batches.jsonl start_epoch crashes seeds.csv trust.jsonl recovered.txt; do
     [ -e "$LOCAL/run/$f" ] && cp -rp "$LOCAL/run/$f" "$OUT/"
 done
 cp "$LOCAL/time.txt" "$OUT/"

@@ -39,7 +39,22 @@ unsafe extern "C" {
     fn LLVMFuzzerTestOneInput(data: *const u8, size: usize) -> i32;
     /// From targets/harness_shim.c: calls LLVMFuzzerInitialize if the harness defines one.
     fn fredbear_harness_init();
+    /// From targets/harness_shim.c: one input, recovering from a hang or crash (0 ok, 1 timeout,
+    /// 2 crash).
+    fn fredbear_run(data: *const u8, size: usize, timeout_ms: u32) -> i32;
+    /// From targets/harness_shim.c: setrlimit(RLIMIT_AS) to mb megabytes.
+    fn fredbear_set_mem_limit(mb: std::ffi::c_ulong) -> i32;
 }
+
+/// --recover: the CPU-time limit per input in ms (0: off, the harness is called directly).
+static RECOVER_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// --recover: hangs, crashes and out-of-memory inputs recovered from, written to recovered.txt at
+/// the end.
+static RECOVERED: [std::sync::atomic::AtomicU64; 3] = [
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+];
 
 /// One-time harness setup, as libFuzzer does before the first input.
 fn init_harness() {
@@ -50,11 +65,38 @@ fn init_harness() {
 }
 
 /// The libFuzzer-style harness linked in by build.rs (FREDBEAR_HARNESS).
-fn run_harness(_data: &[u8]) {
+fn run_harness(_data: &[u8]) -> ExitKind {
     #[cfg(harness)]
     unsafe {
-        LLVMFuzzerTestOneInput(_data.as_ptr(), _data.len());
+        let ms = RECOVER_MS.load(std::sync::atomic::Ordering::Relaxed);
+        if ms == 0 {
+            LLVMFuzzerTestOneInput(_data.as_ptr(), _data.len());
+        } else {
+            match fredbear_run(_data.as_ptr(), _data.len(), ms) {
+                1 => {
+                    RECOVERED[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    // Keep hangs out of the corpus (as AFL does): no coverage, so not interesting.
+                    let map = libafl_targets::edges_map_mut_ptr();
+                    std::ptr::write_bytes(map, 0, libafl_targets::coverage::edges_max_num());
+                    return ExitKind::Timeout;
+                }
+                2 => {
+                    RECOVERED[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    return ExitKind::Crash;
+                }
+                3 => {
+                    // The harness threw a C++ exception (std::bad_alloc under --mem-limit-mb):
+                    // an out-of-memory input. Kept out of the corpus like a hang.
+                    RECOVERED[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let map = libafl_targets::edges_map_mut_ptr();
+                    std::ptr::write_bytes(map, 0, libafl_targets::coverage::edges_max_num());
+                    return ExitKind::Oom;
+                }
+                _ => {}
+            }
+        }
     }
+    ExitKind::Ok
 }
 
 #[derive(Parser)]
@@ -135,6 +177,21 @@ struct Args {
     /// ts-trust: sample validity per entry (Thompson) or use the more likely hypothesis.
     #[arg(long, value_enum, default_value_t = TrustMode::Sample)]
     trust_mode: TrustMode,
+    /// Per-execution timeout in milliseconds. An input that runs longer ends the whole run
+    /// (LibAFL's in-process timeout handler exits with status 55; there is no restarting manager).
+    /// 5000 is LibAFL's default; OSS-Fuzz runs libFuzzer with 25 s.
+    #[arg(long, default_value_t = 5000)]
+    timeout_ms: u64,
+    /// Survive hangs and crashes (harness target only): each input gets --timeout-ms of CPU time,
+    /// enforced in targets/harness_shim.c, and a hang or crash returns Timeout or Crash instead of
+    /// ending the run. Crashing inputs are still saved to crashes/; timeouts are not saved.
+    /// LibAFL's wall-clock timeout becomes a backstop at 4 x --timeout-ms.
+    #[arg(long)]
+    recover: bool,
+    /// Cap the address space at this many MB (harness target; 0: no cap), so a huge allocation
+    /// in the library fails instead of thrashing (libFuzzer's malloc limit; OSS-Fuzz uses 2560).
+    #[arg(long, default_value_t = 0)]
+    mem_limit_mb: u64,
 }
 
 fn main() -> Result<(), Error> {
@@ -192,11 +249,18 @@ fn main() -> Result<(), Error> {
         trust_log,
     );
 
-    let (target, map): (fn(&[u8]), _) = match args.target.as_str() {
-        "toy-v1" => (|d| toy::run(d, 1), unsafe {
+    #[cfg(harness)]
+    if args.mem_limit_mb > 0 && unsafe { fredbear_set_mem_limit(args.mem_limit_mb as std::ffi::c_ulong) } != 0 {
+        return Err(Error::illegal_argument("setrlimit(RLIMIT_AS) failed"));
+    }
+    if args.recover {
+        RECOVER_MS.store(args.timeout_ms as u32, std::sync::atomic::Ordering::Relaxed);
+    }
+    let (target, map): (fn(&[u8]) -> ExitKind, _) = match args.target.as_str() {
+        "toy-v1" => (|d| { toy::run(d, 1); ExitKind::Ok }, unsafe {
             StdMapObserver::from_mut_ptr("edges", (&raw mut toy::MAP).cast::<u8>(), toy::MAP_SIZE)
         }),
-        "toy-v2" => (|d| toy::run(d, 2), unsafe {
+        "toy-v2" => (|d| { toy::run(d, 2); ExitKind::Ok }, unsafe {
             StdMapObserver::from_mut_ptr("edges", (&raw mut toy::MAP).cast::<u8>(), toy::MAP_SIZE)
         }),
         _ => (run_harness, unsafe { libafl_targets::std_edges_map_observer("edges") }),
@@ -218,16 +282,14 @@ fn main() -> Result<(), Error> {
     }
     let mut fuzzer = StdFuzzer::new(scheduler, feedback, objective);
     let mut mgr = SimpleEventManager::new(NopMonitor::new());
-    let mut harness = |input: &BytesInput| {
-        target(&input.target_bytes().to_slice());
-        ExitKind::Ok
-    };
+    let mut harness = |input: &BytesInput| target(&input.target_bytes().to_slice());
     let mut executor = InProcessExecutor::builder()
         .harness(&mut harness)
         .observers(tuple_list!(observer))
         .fuzzer(&mut fuzzer)
         .state(&mut state)
         .event_mgr(&mut mgr)
+        .timeout(Duration::from_millis(if args.recover { 4 * args.timeout_ms } else { args.timeout_ms }))
         .build()?;
 
     if real {
@@ -270,6 +332,10 @@ fn main() -> Result<(), Error> {
         }
     }
     write_seed_table(&args.out.join("seeds.csv"), &state, &seed_stats.borrow(), initial_count)?;
+    if args.recover {
+        let n = |i: usize| RECOVERED[i].load(std::sync::atomic::Ordering::Relaxed);
+        std::fs::write(args.out.join("recovered.txt"), format!("timeouts {}\ncrashes {}\nooms {}\n", n(0), n(1), n(2)))?;
+    }
     Ok(())
 }
 
