@@ -23,3 +23,9 @@ fuzzer/targets/*/build/
 .idea/
 *.swp
 .DS_Store
+
+# Stopping evaluation outputs (tables in docs/RESULTS-STOPPING.md are the record)
+stopping/results/**/rows.jsonl
+
+# Slurm job logs
+stopping/results/**/*.out

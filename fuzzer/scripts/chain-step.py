@@ -76,6 +76,8 @@ def main():
     ap.add_argument("--workers", type=int, default=1,
                     help="parallel step-0 instances per lineage; their finds are merged and their "
                          "per-input counts summed for later steps (seed 10000 + 100 l + w)")
+    ap.add_argument("--arms", default="ts,transfer", help="arms at steps >= 1 (ts, transfer); --pooled adds pooled")
+    ap.add_argument("--bin", default="fredbear-next", help="fuzzer binary name in build/<version>/")
     ap.add_argument("--extra", default="", help="flags appended to every fredbear command, e.g. "
                     "'--recover --timeout-ms 1000 --mem-limit-mb 2560' (libtiff)")
     a = ap.parse_args()
@@ -89,7 +91,7 @@ def main():
     names0 = set(l.strip() for l in open(inherited + ".names"))
     paths0 = [l.strip() for l in open(inherited + ".paths")]
     tasks, cov = [], []
-    arms = [("L", "ts")] if k == 0 else [("ts", "ts"), ("transfer", "transfer")] + ([("pooled", "pooled")] if a.pooled else [])
+    arms = [("L", "ts")] if k == 0 else [(x, x) for x in a.arms.split(",")] + ([("pooled", "pooled")] if a.pooled else [])
     jobs = []
     for l in range(1, a.lineages + 1):
         for arm, kind in arms:
@@ -115,7 +117,7 @@ def main():
             with open(os.path.join(out, name + ".paths"), "w") as f:
                 f.write("\n".join(paths) + "\n")
             corpus = " ".join([f"{base_fmt.format(v=a.base)}-{i}/queue" for i in (1, 2, 3)] + [os.path.join(d, "new") for d in hist])
-            cmd = (f"scripts/run-trial.sh {out}/{name} {out}/{name}.names {B}/{v}/fredbear-next "
+            cmd = (f"scripts/run-trial.sh {out}/{name} {out}/{name}.names {B}/{v}/{a.bin} "
                    f"--target harness --policy uniform --dict {B}/{v}/{dict_name} --secs {a.secs} "
                    f"--seed {seed} --seed-cost --seed-a0 {a0} --seed-b0 {b0} --corpus {corpus}")
             if kind == "transfer":

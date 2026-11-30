@@ -24,6 +24,11 @@ weighs both options and detects when old experience has become misleading.
    compute nodes with Slurm.
 6. [`docs/RESULTS.md`](docs/RESULTS.md): Stage 2 results log: base runs, pilot, headroom probe and
    the prior-weight check on libpng.
+7. [`docs/RESULTS-STOPPING.md`](docs/RESULTS-STOPPING.md): when to stop fuzzing a release, as a Bayesian
+   optimal-stopping problem with a cross-version prior, evaluated offline on the logged runs (code in
+   [`stopping/`](stopping/)).
+8. [`docs/PLAN-AFL.md`](docs/PLAN-AFL.md): next phase (planned): rerun the stopping study on stock AFL++
+   instead of fredbear, starting with a pilot of when AFL++ levels out on each target.
 
 ## Layout
 

@@ -38,7 +38,7 @@ fi
     CC=clang CXX=clang++ CFLAGS="$FLAGS" CXXFLAGS="$FLAGS" cmake "$OUT/src" -DBUILD_SHARED_LIBS=OFF \
         -Dtiff-tools=OFF -Dtiff-tests=OFF -Dtiff-contrib=OFF -Dtiff-docs=OFF -Dcxx=ON \
         -Dzlib=ON -Dpixarlog=ON -Djpeg=OFF -Dold-jpeg=OFF -Djbig=OFF -Dlerc=OFF -Dlzma=OFF \
-        -Dzstd=OFF -Dwebp=OFF -Dlibdeflate=OFF >/dev/null
+        -Dzstd=OFF -Dwebp=OFF -Dlibdeflate=OFF -DCMAKE_DISABLE_FIND_PACKAGE_JPEG=ON -DCMAKE_DISABLE_FIND_PACKAGE_libjpeg-turbo=ON >/dev/null
     make -s -j"$JOBS" tiff tiffxx >/dev/null
 )
 LIBS="$OUT/cmake/libtiff/libtiffxx.a $OUT/cmake/libtiff/libtiff.a"

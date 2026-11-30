@@ -1,0 +1,10 @@
+../.venv/bin/python evaluate.py --voi --hier --eps 0 --out results/sens/eps0
+../.venv/bin/python evaluate.py --voi --hier --eps 0.3 --out results/sens/eps0.3
+../.venv/bin/python evaluate.py --voi --hier --hier-scale 0.5 --out results/sens/sig0.5
+../.venv/bin/python evaluate.py --voi --hier --hier-scale 2 --out results/sens/sig2
+../.venv/bin/python evaluate.py --voi --hier --phi-scale 0.5 --out results/sens/phi0.5
+../.venv/bin/python evaluate.py --voi --hier --phi-scale 2 --out results/sens/phi2
+../.venv/bin/python evaluate.py --voi --hier --step 5 --out results/sens/step5
+../.venv/bin/python evaluate.py --voi --hier --step 30 --out results/sens/step30
+STOP_GRID=0.5 ../.venv/bin/python evaluate.py --voi --hier --out results/sens/grid0.5
+STOP_GRID=2 ../.venv/bin/python evaluate.py --voi --hier --out results/sens/grid2

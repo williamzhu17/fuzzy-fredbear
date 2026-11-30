@@ -1,0 +1,1 @@
+{"out": "results/sens/grid2", "families": ".", "prior_steps": "last", "voi": true, "inflate": 2.0, "eps": 0.1, "step": 10, "phi_scale": 1.0, "hier_scale": 1.0, "hier_online": false, "hier": true}
