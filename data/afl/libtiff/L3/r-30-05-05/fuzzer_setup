@@ -1,0 +1,12 @@
+# environment variables:
+AFL_CUSTOM_INFO_PROGRAM=/home/users/wzhu17/cs238/fuzzy-fredbear/afl/targets/libtiff/build/4.6.0/fuzz
+AFL_CUSTOM_INFO_PROGRAM_ARGV=
+AFL_CUSTOM_INFO_OUT=/tmp/afl.LjilPT/out/default
+AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1
+AFL_IGNORE_SEED_PROBLEMS=1
+AFL_NO_AFFINITY=1
+AFL_NO_UI=1
+AFL_SKIP_CPUFREQ=1
+AFL_TMPDIR=/tmp/afl.LjilPT
+# command line:
+'/home/users/wzhu17/cs238/tools/AFLplusplus/afl-fuzz' '-i' '/tmp/afl.LjilPT/in' '-o' '/tmp/afl.LjilPT/out' '-x' '/home/users/wzhu17/cs238/fuzzy-fredbear/afl/targets/libtiff/build/4.6.0/dict' '-m' '3584' '-t' '100' '-s' '194051900' '-V' '1800' '--' '/home/users/wzhu17/cs238/fuzzy-fredbear/afl/targets/libtiff/build/4.6.0/fuzz'

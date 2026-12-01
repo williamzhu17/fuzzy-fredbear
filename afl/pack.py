@@ -11,7 +11,7 @@
   meta.json          the key=value pairs, plus the campaign's exit status and headline stats
 Not kept: fuzz_bitmap and fastresume.bin (AFL++ resume state, derivable from the queue).
 """
-import json, os, shutil, subprocess, sys
+import json, os, shutil, subprocess, sys, time
 
 PLAIN = ("coverage.csv", "fuzzer_stats", "fuzzer_setup", "plot_data", "cmdline", "target_hash")
 TAIL = 200
@@ -33,8 +33,22 @@ def trim_log(src):
     return b"\n".join(keep)
 
 
+def makedirs(d, tries=10):
+    # NFS: right after another node or process creates a parent directory, this client can still see it as
+    # missing (ENOENT). Retry rather than fail after a 30-minute campaign.
+    for i in range(tries):
+        try:
+            os.makedirs(d, exist_ok=True)
+            return
+        except (FileNotFoundError, FileExistsError):
+            if i == tries - 1:
+                raise
+            os.listdir(os.path.dirname(os.path.dirname(d.rstrip("/"))) or ".")   # refresh the cached listing
+            time.sleep(3)
+
+
 def pack(src, dest, meta):
-    os.makedirs(dest, exist_ok=True)
+    makedirs(dest)
     parts = [p for p in ("queue", "crashes", "hangs") if os.path.isdir(os.path.join(src, p))]
     with open(os.path.join(dest, "queue.tar.zst"), "wb") as out:
         tar = subprocess.Popen(["tar", "-cf", "-", "--sort=name", "-C", src, *parts], stdout=subprocess.PIPE)

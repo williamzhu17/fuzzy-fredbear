@@ -85,5 +85,9 @@ afl/slurm/fresh srun --jobid=<jobid> --overlap ps -u $USER -o pid,etime,time,pcp
 scancel <jobid>                                  # never cancel the sys/dashboard desktop job
 ```
 
+**Data-collection workers** (`afl/worker.sbatch`): `.venv/bin/python afl/tree.py status` shows progress, failed nodes
+and slow campaigns. Claims are in `afl/work/claims/`. To rerun a failed node, run
+`afl/tree.py release <lib> <lineage> <node>`.
+
 A job that hits its time limit is killed without a clean shutdown. Set `-t` comfortably above the
 campaign length (the pilot asks for 4 h 40 min for 2 × 2 h).

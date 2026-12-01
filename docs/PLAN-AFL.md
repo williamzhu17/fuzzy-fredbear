@@ -4,7 +4,8 @@ Nov 30, 2026. Follows the fredbear stopping study (`docs/RESULTS-STOPPING.md` in
 
 **Status (Nov 30):** steps 0–3 are done. AFL++ v5.03c (commit `dbaf119`) is built, the six pilot releases are built,
 and the pilot ran (jobs 2044758–60, results below). Step 3 chose the data collection design: 5/15/30-minute cuts,
-4 versions, 3 lineages, 360 campaigns on `interactive`. Step 4 has not started.
+4 versions, 3 lineages, 360 campaigns on `interactive`. **Step 4 started at 19:23 on Nov 30** (worker jobs
+2046453–56). The 8 new releases are built, and a 60-second end-to-end test passed.
 
 ## Why
 
@@ -161,7 +162,7 @@ Other designs considered, all with 3 lineages × 3 targets and ~32 minutes per c
 | 4 cuts, 4 versions | 765 | ~410 | ~26 h |
 | 4 cuts, 5 versions | 3,069 | ~1,650 | ~4.3 days |
 
-## Step 4: data collection (not started)
+## Step 4: data collection (running since Nov 30, 19:23)
 
 ### Release chains (harness unchanged in each)
 
@@ -231,7 +232,7 @@ therefore differ, and a rerun of a failed node repeats it exactly.
   `queue.tar.zst` is unpacked into `$TMPDIR` to make the cut.
 - **Fixed AFL++ settings**, as in the pilot, plus:
   - a fixed `-t` per target instead of AFL++'s auto timeout, which changed with the corpus in the pilot (20 ms from
-    seeds, 560 ms on inherited libtiff). Proposed: libpng 50 ms, libxml2 200 ms, libtiff 1000 ms;
+    seeds, 560 ms on inherited libtiff). Used: libpng 50 ms, libxml2 200 ms, libtiff 100 ms (see "First hour" below);
   - `AFL_IGNORE_SEED_PROBLEMS=1`;
   - libtiff `-m 3584`, under the 4 GB per campaign. fredbear needed up to 3.5 GB.
 - **Cut corpora:** the parent's start corpus plus its queue entries with `time:` ≤ c, copied under plain names
@@ -244,12 +245,46 @@ therefore differ, and a rerun of a failed node repeats it exactly.
   same seed before its children start. Every rerun is recorded in `meta.json`.
 
 **New code:**
-- `afl/tree.py`: the node list, the claim and ready logic, the cut corpora, and a status summary;
-- `afl/campaign.sh`: one node: fuzz, then `curves.py`, then `afl/pack.py` (already written: it packs the
-  pilot);
-- `afl/worker.sbatch`: one `interactive` job with 4 workers;
-- `afl/collect.py`: builds `nodes.csv` and `curves.npz`;
-- an AFL++ loader in `stopping/data.py`.
+- `afl/tree.py` (written): the configuration, the node list, claims and readiness, the cut corpora, and
+  `status`;
+- `afl/campaign.sh` (written): one node: fuzz, then `curves.py`, then `afl/pack.py`;
+- `afl/worker.sbatch` (written): one `interactive` job with 4 workers;
+- `afl/collect.py` (written): builds `nodes.csv` and `curves.npz`;
+- an AFL++ loader in `stopping/data.py` (to do).
+
+**Test (Nov 30):** lineage 1, depths 0–1, 60-second campaigns, into a scratch directory.
+- It found one bug: `squeue` hides `interactive` jobs without `-a`, so every claim looked stale and each node ran
+  once per worker.
+- After the fix, the 12 nodes ran once each in 6 minutes.
+- A child's curve starts at its parent's final coverage, and its inherited entries are all `time:0,orig:c…`.
+
+**First hour of the run (Nov 30, 19:23–20:10):**
+- **NFS race.** Two libxml2 roots (L2, L3) failed at packing. Two campaigns created `data/afl/libxml2/` at the same
+  moment, and the second then got ENOENT for `L<n>/`.
+  - Fixes: the 9 lineage directories are created up front, `pack.py` retries `makedirs`, and `campaign.sh` now keeps
+    the AFL++ output in `afl/work/failed/` if a step after fuzzing fails.
+  - The two roots were rerun with the same seeds.
+- **libtiff timeout.** `-t 1000` cost libtiff 3–6× in speed: 730–1,370 execs/s, against 4,500 in the pilot at
+  AFL++'s auto 20 ms. Each of its frequent hangs cost a full second.
+  - Changed to `-t 100`. The three 1000-ms roots are in `afl/work/discarded-t1000/` (not part of the data), and
+    the libtiff tree restarted from the roots, losing ~5 CPU-hours.
+  - libxml2's `-t 200` is fine: no hangs, slowest exec 124 ms.
+- **Order.** Workers now take the shallowest ready node first. With deepest-first, libtiff's restarted roots would
+  have waited until the other targets ran out of deeper work.
+- **libpng L3 root:** 33k execs/s against ~90k for L1 and L2, on the same CPU model at low load. It looks like its own
+  fuzzing path rather than a starved node. Kept, and flagged `SLOW` by `tree.py status`.
+- **Replacing `campaign.sh` killed 9 running campaigns.** The fix above was applied by renaming a new file over the
+  script. Bash reads a script as it runs, and on the other hosts NFS then returned "Stale file handle". The 9 nodes
+  were left claimed but not running.
+  - Fix: each worker job now runs its own copy (`afl/.campaign-<job>.sh`), so edits only affect new jobs.
+  - The 9 nodes were released and rerun.
+- **Two finished nodes started a second time** (libtiff L3 `r`, libpng L3 `r-30`). After a node finished and removed
+  its claim, another host's NFS cache still saw its `meta.json` as missing, for minutes.
+  - Both reruns were stopped before they wrote anything, so the original results (and the children cut from them)
+    are intact.
+  - Fix: claims are now permanent `mkdir` locks in `afl/work/locks/`. The NFS server decides those atomically, and
+    they are never removed automatically, so a node runs at most once. A stale view now only delays a child.
+  - Dead-job claims are released by hand (`tree.py release`), which refuses finished nodes.
 
 ### Data layout (committed to git)
 

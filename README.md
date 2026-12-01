@@ -47,7 +47,8 @@ Plan and status: [`docs/PLAN-AFL.md`](docs/PLAN-AFL.md).
 │   ├── PLAN-AFL.md           plan for the AFL++ phase (pilot, decision point, data collection)
 │   └── SLURM.md              running jobs on Stanford FarmShare
 ├── data/                     the collected data, committed (layout in docs/PLAN-AFL.md, "Data layout")
-│   └── afl-pilot/<lib>/rep<r>/{seeds-<v>,inh-<v+1>}/   the pilot's 18 campaigns, packed (15 MB)
+│   ├── afl-pilot/<lib>/rep<r>/{seeds-<v>,inh-<v+1>}/   the pilot's 18 campaigns, packed (15 MB)
+│   └── afl/<lib>/L<lineage>/<node>/                  the data-collection tree (360 campaigns)
 ├── afl/                      AFL++ data collection
 │   ├── build-aflpp.sbatch    build AFL++ (pinned tag v5.03c) and smoke-test it
 │   ├── build-target.sh       build one release of libpng / libxml2 / libtiff for AFL++
@@ -57,6 +58,10 @@ Plan and status: [`docs/PLAN-AFL.md`](docs/PLAN-AFL.md).
 │   ├── levels.py             when each campaign levels out (time to 90/95/99%, rate per 10 min)
 │   ├── pack.py               pack one campaign into data/ (queue.tar.zst, trimmed log, stats, meta.json)
 │   ├── pack-pilot.sh         how data/afl-pilot/ was made
+│   ├── tree.py               data-collection tree: config, nodes, work queue (claims), cut corpora, status
+│   ├── campaign.sh           one tree node: cut, fuzz 30 min, curve, pack into data/afl/
+│   ├── worker.sbatch         one interactive job running 4 workers
+│   ├── collect.py            data/afl/<lib>/nodes.csv and curves.npz
 │   ├── slurm/fresh           submit Slurm jobs with SLURM_* cleared (see docs/SLURM.md)
 │   ├── targets/<lib>/        source checkouts and builds (git-ignored); libtiff/tiff.dict
 │   └── runs/                 unpacked campaign outputs, working copies (git-ignored)
@@ -109,6 +114,18 @@ repeats and the campaign length.
 .venv/bin/python afl/levels.py data/afl-pilot     # the levelling-out tables (works on the packed data)
 afl/slurm/fresh srun -n 1 -p interactive -q interactive -c 8 --mem=16G afl/pack-pilot.sh   # -> data/afl-pilot/
 ```
+
+## Running the data collection
+
+```bash
+afl/slurm/fresh sbatch afl/build-targets.sbatch      # with TARGETS="libpng/1.6.48 ..." for the chain releases
+for i in 1 2 3 4; do afl/slurm/fresh sbatch afl/worker.sbatch; done   # 16 campaigns at a time on interactive
+.venv/bin/python afl/tree.py status                  # progress, failures, slow campaigns
+.venv/bin/python afl/collect.py                      # then: data/afl/<lib>/nodes.csv, curves.npz
+```
+
+The workers can be stopped and restarted at any time. A node whose job died is claimed again, and finished nodes
+are never rerun. Node names are the path of cuts from the root: `r-05-30` is v2 from `r-05`'s 30-minute corpus.
 
 ## Using the data
 

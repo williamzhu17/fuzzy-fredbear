@@ -10,6 +10,8 @@ afl/targets/*/repo/
 afl/targets/*/build/
 afl/runs/
 afl/slurm-logs/
+afl/work/
+afl/.campaign-*.sh
 
 # Stopping evaluation outputs
 stopping/results/**/rows.jsonl
