@@ -95,7 +95,7 @@ pooled base runs give s_i successes in n_i executions:
   about p̂_i, and it holds about w_i·p̂_i pseudo-successes.
 - **Calibrated prior:** the same, with every family's p̂_i replaced by the mean of all nine.
 - `transfer`, `adaptive` and `mix50` all use these priors, so they share one N per target.
-  `fresh` and `uniform` use no prior.
+  `fresh` uses no prior.
 
 **Why N is needed.** If w_i were n_i itself, three 1-hour base runs would give the top family a
 prior worth millions of executions: as much as a whole trial spends on it. No trial could correct
@@ -146,10 +146,16 @@ How to build and run everything: "Report runs" in [`fuzzer/README.md`](../fuzzer
 | `transfer` | Trusts the previous version's family rates as the prior |
 | `fresh` | Ignores the previous version: Thompson sampling from Beta(1,1) |
 | `mix50` | Matched control for adaptive: a 50/50 coin flip between calibrated fresh and transfer each batch, with the same rescaling |
-| `uniform` | Reference only: a uniform random family, no learning |
 
-Left out: `calib`, `shuffled`, `adaptive-unscaled`, `dts` and the late-phase priors from section 8.
-MOpt was planned but never implemented.
+Adaptive's alternative hypothesis is calibrated fresh (`calib`), not the `fresh` arm: every
+family starts at the old version's average rate, so it carries the old scale but no ranking.
+`calib` is not run as its own arm, so adaptive vs fresh mixes the effect of the transferred
+ranking with that of the transferred scale. Adaptive vs mix50 does not, since both use the same
+two priors and rescaling. The report's method section says this.
+
+Left out: `uniform` (dropped Dec 1 to save compute, so the report cannot say whether learning
+within a campaign helps at all), `calib`, `shuffled`, `adaptive-unscaled`, `dts` and the
+late-phase priors from section 8. MOpt was planned but never implemented.
 
 ## Comparisons
 
@@ -163,27 +169,27 @@ four are Holm-corrected within each transition and outcome:
    two priors?** This is expected to be the smallest effect, and 5 trials per policy are
    unlikely to detect it.
 
-**Exploratory:** every comparison involving `uniform`, and every other pair. These are labelled
+**Exploratory:** the other two pairs (transfer vs mix50, fresh vs mix50). These are labelled
 exploratory and uncorrected.
 
 ## Run design
 
 The same policy varied between jobs as much as the effects being measured (`archive/RESULTS_stage2.md` section
 8). So:
-- **All five policies for a transition run in one job.** The waves are interleaved: seeds are the
+- **All four policies for a transition run in one job.** The waves are interleaved: seeds are the
   outer loop, so every wave holds one trial of each policy per seed.
 - **Trials:** 5 per policy (seeds 1–5), 15 min each, starting from the merged corpus of the old
-  version's three base runs and the pooled prior. That is 25 trials per transition, run on a
-  16-core node as a wave of 15 (seeds 1–3) and a wave of 10 (seeds 4–5).
+  version's three base runs and the pooled prior. That is 20 trials per transition, run on a
+  16-core node as a wave of 16 (seeds 1–4) and a wave of 4 (seed 5).
 - **Why 5 × 15 min:** the time limit. 15 minutes because the effect being tested is transfer's head
   start, which the pilots showed early in a campaign, and N is set for 15-minute trials. 5 trials
   because that is the fewest that can still give a significant result within one transition (see
   Outcomes and statistics).
-- **Cost:** about 6.3 core-hours per transition, plus startup (executing the inherited corpus
-  once per trial, under a minute in the pilots). Six transitions come to about 38 core-hours, plus
-  18 core-hours of base runs: about 56 core-hours in all.
+- **Cost:** 5 core-hours per transition, plus startup (executing the inherited corpus once per
+  trial, under a minute in the pilots). Six transitions come to 30 core-hours, plus 18 core-hours
+  of base runs: 48 core-hours in all.
 - **Wall-clock time:** the `interactive` queue allows 16 CPUs per user at a time. The 18 base runs
-  take two 1-hour waves (about 2 h). Each transition's 25 trials take two 15-minute waves (about
+  take two 1-hour waves (about 2 h). Each transition's 20 trials take two 15-minute waves (about
   35 min), and the six transitions run one after another (about 3.5 h). About 5.5 h in all.
 - **Existing results.** Sections 6–7 ran without mix50, in separate jobs per batch of arms, and
   with priors from `uniform` base runs. The report presents them as pilots that motivated this

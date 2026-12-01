@@ -33,11 +33,11 @@ for tv in libpng:1.6.39 libpng:1.6.46 libxml2:2.14.5 libxml2:2.14.6 sqlite3:3.53
 done > runs/base-tasks.txt
 slurm/fresh sbatch -c 16 --mem=64G -t 02:20:00 slurm/pack.sbatch runs/base-tasks.txt   # 2 waves of 1 h
 
-# 2. Per transition: inherited corpus, N, then 5 policies x 5 seeds x 15 min (25 trials)
+# 2. Per transition: inherited corpus, N, then 4 policies x 5 seeds x 15 min (20 trials)
 scripts/inherited.sh sqlite3 3.54.0
 scripts/choose-n.py runs/sqlite3/base-3.54.0-{1,2,3}/batches.jsonl     # last line: N=...
 CAP_N=<N> scripts/tasks.sh main sqlite3 3.54.0 3.54.1 runs/sqlite3/small 900 "1 2 3 4 5" \
-    uniform fresh transfer adaptive mix50 > runs/sqlite3/small-tasks.txt
+    fresh transfer adaptive mix50 > runs/sqlite3/small-tasks.txt
 slurm/fresh sbatch -c 16 --mem=48G -t 00:45:00 slurm/pack.sbatch runs/sqlite3/small-tasks.txt
 
 # 3. Score and compare (on a node with LLVM)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end smoke test of the report pipeline on each target's small transition, with 60 s
 # runs under runs/smoke/ (never the real runs/ layout):
-#   base runs (fresh, 3 seeds) -> inherited.sh -> choose-n.py -> all five policies (1 seed)
+#   base runs (fresh, 3 seeds) -> inherited.sh -> choose-n.py -> all four policies (1 seed)
 #   -> coverage.py on the new version's coverage build.
 #
 #   slurm/fresh sbatch slurm/smoke-report.sbatch      (after slurm/build-report.sbatch)
@@ -20,7 +20,7 @@ for tool in llvm-cov-18 llvm-profdata-18; do
 done
 export RUNS=runs/smoke
 SECS=${SECS:-60}
-POLICIES="uniform fresh transfer adaptive mix50"
+POLICIES="fresh transfer adaptive mix50"
 TRANSITIONS="libpng:1.6.39:1.6.40 libxml2:2.14.5:2.14.6 sqlite3:3.54.0:3.54.1"
 rm -rf "$RUNS" && mkdir -p "$RUNS"
 echo "job $SLURM_JOB_ID on $(hostname) at $(date -Is)"
