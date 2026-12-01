@@ -1,6 +1,9 @@
 # Plan: AFL++ pilot for the cross-version stopping study
 
-Nov 30, 2026. Follows [`RESULTS-STOPPING.md`](RESULTS-STOPPING.md). Status: **plan only, nothing run yet.**
+Nov 30, 2026. Follows the fredbear stopping study (`docs/RESULTS-STOPPING.md` in git history at `badc096`).
+
+**Status (Nov 30):** steps 0 and 1 are done. AFL++ v5.03c (commit `dbaf119`) is built, and all six pilot releases
+built and passed the seed check. The step 2 pilot runs started at 13:31 (jobs 2044758–60).
 
 ## Why
 
@@ -29,13 +32,14 @@ Before deciding the campaign length, the cut-point granularity and the full data
 - Build it with LLVM mode (`afl-clang-fast`, PCGUARD instrumentation) against the system clang 18.
   `/usr/lib/llvm-18` has `llvm-config` and the development headers. Build into a tools directory,
   e.g. `~/cs238/tools/AFLplusplus`, outside the repo.
-- Build on a compute node through `fuzzer/slurm/fresh sbatch` (see `docs/SLURM.md`), with the same
-  `CPLUS_INCLUDE_PATH` / `LIBRARY_PATH` fixes the fredbear builds needed.
+- Build on a compute node through `afl/slurm/fresh sbatch afl/build-aflpp.sbatch` (see `docs/SLURM.md`), with the
+  `CPLUS_INCLUDE_PATH` / `LIBRARY_PATH` fixes.
 - Check that `afl-fuzz` runs on AFL++'s own test target for about 1 minute on a compute node.
 
 ## Step 1: build the three targets with AFL++
 
-New scripts `fuzzer/targets/<lib>/build-afl.sh <version>`, writing `build/<version>-afl/`. Each
+One script, `afl/build-target.sh <lib> <version>`, writing `afl/targets/<lib>/build/<version>/` (`fuzz`, `seeds/`,
+`dict`). Each
 reuses its target's existing OSS-Fuzz configuration, harness, seeds and dictionary, so only the fuzzer
 changes:
 
@@ -86,7 +90,10 @@ can mislead, because AFL++ curves are bursty.
   at any cut time. Step 2 checks that this works.
 - `fuzzer_stats`: final summary (executions per second, stability, and so on).
 
-**Loader:** add an AFL++ `plot_data` reader to `stopping/data.py`, so the existing tables, plots and
+**Curves:** AFL++'s `plot_data` skips the first 60 s, then writes a row every 5 s. So `afl/curves.py` rebuilds each
+campaign's exact curve instead, replaying the queue in `time:` order with `afl-showmap` (writes `coverage.csv`).
+
+**Loader:** add an AFL++ reader of those `coverage.csv` files to `stopping/data.py`, so the existing tables, plots and
 stopping code run on AFL++ data unchanged.
 
 **What counts as "levels out":** two measures per run, reported as mean and range over the 3 repeats:
@@ -132,8 +139,8 @@ The size and cost of that run will be worked out at the decision point.
 
 ## Deliverables of this pilot
 
-- The pinned AFL++ build and `build-afl.sh` for the three targets.
-- A launcher script for the pilot runs (`fuzzer/runs/afl/pilot/`), and the raw outputs (`plot_data`,
+- The pinned AFL++ build (`afl/build-aflpp.sbatch`) and `afl/build-target.sh` for the three targets.
+- The pilot launcher (`afl/pilot.sbatch`), and the raw outputs in `afl/runs/pilot/` (`plot_data`,
   `fuzzer_stats`, `queue/`).
 - An AFL++ loader in `stopping/data.py`.
 - `docs/RESULTS-AFL.md`: curves per target (seeds and inherited), the levelling-out table, the

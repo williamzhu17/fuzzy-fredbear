@@ -1,5 +1,9 @@
 """Load coverage curves from fuzzer/runs into release-sequence episodes.
 
+NOTE (AFL++ phase): this loader reads the earlier fredbear campaigns (fuzzer/runs/, not in this
+branch; history at badc096). An AFL++ loader for afl/curves.py's coverage.csv files replaces it
+after the pilot (docs/PLAN-AFL.md).
+
 Each run's coverage.csv has about one row per second: t, execs, corpus, edges. The t=0 row is the
 inherited corpus, so the reward of fuzzing until time t is gain(t) = edges(t) - edges(0).
 Curves are resampled to a 1-second grid (step function) and cached in curves.npz.
