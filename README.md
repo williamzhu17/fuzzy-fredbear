@@ -13,7 +13,7 @@ Plan and status: [`docs/PLAN-AFL.md`](docs/PLAN-AFL.md).
   - From seeds, libpng and libxml2 level out within 30 minutes. libtiff does not.
   - From an inherited 2-hour corpus, all three are nearly flat on the next release.
   - Data: `data/afl-pilot/`.
-- **Data collection (next):**
+- **Data collection (done, Dec 1):** [`data/afl/README.md`](data/afl/README.md) explains the tree and how to load it.
   - For each target, a full tree of 30-minute campaigns over 4 releases, 3 lineages each, 360 campaigns in all.
   - Each campaign has 3 children on the next release, started from its corpus cut at 5, 15 and 30 minutes.
   - This lets any stop-at-a-cut policy be evaluated exactly, including how a smaller corpus affects later releases.
@@ -46,9 +46,9 @@ Plan and status: [`docs/PLAN-AFL.md`](docs/PLAN-AFL.md).
 ├── docs/
 │   ├── PLAN-AFL.md           plan for the AFL++ phase (pilot, decision point, data collection)
 │   └── SLURM.md              running jobs on Stanford FarmShare
-├── data/                     the collected data, committed (layout in docs/PLAN-AFL.md, "Data layout")
+├── data/                     the collected data, committed (guide: data/afl/README.md)
 │   ├── afl-pilot/<lib>/rep<r>/{seeds-<v>,inh-<v+1>}/   the pilot's 18 campaigns, packed (15 MB)
-│   └── afl/<lib>/L<lineage>/<node>/                  the data-collection tree (360 campaigns)
+│   └── afl/<lib>/L<lineage>/<node>/                  the data-collection tree (360 campaigns, 257 MB)
 ├── afl/                      AFL++ data collection
 │   ├── build-aflpp.sbatch    build AFL++ (pinned tag v5.03c) and smoke-test it
 │   ├── build-target.sh       build one release of libpng / libxml2 / libtiff for AFL++
@@ -128,6 +128,9 @@ The workers can be stopped and restarted at any time. A node whose job died is c
 are never rerun. Node names are the path of cuts from the root: `r-05-30` is v2 from `r-05`'s 30-minute corpus.
 
 ## Using the data
+
+Start with [`data/afl/README.md`](data/afl/README.md): the tree, lineages, file formats, a loading example and
+caveats.
 
 `data/` holds one directory per campaign:
 - `coverage.csv`: the exact curve;

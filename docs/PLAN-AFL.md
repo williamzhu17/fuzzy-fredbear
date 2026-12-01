@@ -4,8 +4,9 @@ Nov 30, 2026. Follows the fredbear stopping study (`docs/RESULTS-STOPPING.md` in
 
 **Status (Nov 30):** steps 0–3 are done. AFL++ v5.03c (commit `dbaf119`) is built, the six pilot releases are built,
 and the pilot ran (jobs 2044758–60, results below). Step 3 chose the data collection design: 5/15/30-minute cuts,
-4 versions, 3 lineages, 360 campaigns on `interactive`. **Step 4 started at 19:23 on Nov 30** (worker jobs
-2046453–56). The 8 new releases are built, and a 60-second end-to-end test passed.
+4 versions, 3 lineages, 360 campaigns on `interactive`. **Step 4 is done:** it ran from 19:23 on Nov 30 to
+07:41 on Dec 1 (worker jobs 2046453–56), and all 360 campaigns finished `ok`. The data and a guide to it are in
+[`data/afl/`](../data/afl/README.md).
 
 ## Why
 
@@ -162,7 +163,7 @@ Other designs considered, all with 3 lineages × 3 targets and ~32 minutes per c
 | 4 cuts, 4 versions | 765 | ~410 | ~26 h |
 | 4 cuts, 5 versions | 3,069 | ~1,650 | ~4.3 days |
 
-## Step 4: data collection (running since Nov 30, 19:23)
+## Step 4: data collection (done, Nov 30 19:23 – Dec 1 07:41)
 
 ### Release chains (harness unchanged in each)
 
