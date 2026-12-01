@@ -1,0 +1,11 @@
+# environment variables:
+AFL_CUSTOM_INFO_PROGRAM=/home/users/wzhu17/cs238/fuzzy-fredbear/afl/targets/libxml2/build/2.15.0/fuzz
+AFL_CUSTOM_INFO_PROGRAM_ARGV=
+AFL_CUSTOM_INFO_OUT=/tmp/afl.mGGKWI/out/default
+AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1
+AFL_NO_AFFINITY=1
+AFL_NO_UI=1
+AFL_SKIP_CPUFREQ=1
+AFL_TMPDIR=/tmp/afl.mGGKWI
+# command line:
+'/home/users/wzhu17/cs238/tools/AFLplusplus/afl-fuzz' '-i' '/home/users/wzhu17/cs238/fuzzy-fredbear/afl/targets/libxml2/build/2.15.0/seeds' '-o' '/tmp/afl.mGGKWI/out' '-x' '/home/users/wzhu17/cs238/fuzzy-fredbear/afl/targets/libxml2/build/2.15.0/dict' '-m' 'none' '-s' '300' '-V' '7200' '--' '/home/users/wzhu17/cs238/fuzzy-fredbear/afl/targets/libxml2/build/2.15.0/fuzz'

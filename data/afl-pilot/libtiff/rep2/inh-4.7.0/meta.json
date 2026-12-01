@@ -1,0 +1,13 @@
+{
+ "lib": "libtiff",
+ "rep": "2",
+ "stage": "inherited",
+ "version": "4.7.0",
+ "start_corpus": "final queue of rep2/seeds-4.6.0",
+ "seed": "200",
+ "secs": "7200",
+ "aflpp": "v5.03c",
+ "slurm_job": "2044760",
+ "status": "failed (no fuzzer_stats; see afl.log.zst)",
+ "queue_entries": 5353
+}

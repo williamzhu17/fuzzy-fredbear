@@ -1,0 +1,23 @@
+{
+ "lib": "libxml2",
+ "rep": "1",
+ "stage": "inherited",
+ "version": "2.15.1",
+ "start_corpus": "final queue of rep1/seeds-2.15.0",
+ "seed": "100",
+ "secs": "7200",
+ "aflpp": "v5.03c",
+ "slurm_job": "2044759",
+ "status": "ok",
+ "queue_entries": 9417,
+ "afl_version": "++5.03c",
+ "run_time": "7200",
+ "execs_done": "10002239",
+ "execs_per_sec": "1389.15",
+ "edges_found": "7443",
+ "total_edges": "45634",
+ "stability": "99.93%",
+ "exec_timeout": "80",
+ "saved_crashes": "0",
+ "saved_hangs": "0"
+}

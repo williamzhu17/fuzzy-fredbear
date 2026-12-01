@@ -113,7 +113,7 @@ same target, so wall time is about 4–5 h. Run it on the `normal` partition, ex
 ## Pilot results (Nov 30)
 
 Curves rebuilt with `afl/curves.py`, which matches AFL++'s own `edges_found` to within 1 edge. The table is from
-`afl/levels.py afl/runs/pilot`. Times are in minutes; ranges are over the 3 repeats.
+`afl/levels.py data/afl-pilot`. Times are in minutes; ranges are over the 3 repeats.
 
 | Run | Gain in 2 h | Share of the 2 h gain by 10 / 30 min | To 95% | Rate after 30 min |
 |---|---|---|---|---|
@@ -245,7 +245,8 @@ therefore differ, and a rerun of a failed node repeats it exactly.
 
 **New code:**
 - `afl/tree.py`: the node list, the claim and ready logic, the cut corpora, and a status summary;
-- `afl/campaign.sh`: one node: fuzz, then `curves.py`, then pack, then `meta.json`;
+- `afl/campaign.sh`: one node: fuzz, then `curves.py`, then `afl/pack.py` (already written: it packs the
+  pilot);
 - `afl/worker.sbatch`: one `interactive` job with 4 workers;
 - `afl/collect.py`: builds `nodes.csv` and `curves.npz`;
 - an AFL++ loader in `stopping/data.py`.
@@ -325,7 +326,8 @@ policy are exact.
 - **Pilot (done):**
   - the pinned AFL++ build (`afl/build-aflpp.sbatch`), `afl/build-target.sh` and `afl/pilot.sbatch`;
   - `afl/curves.py` and `afl/levels.py`;
-  - raw outputs in `afl/runs/pilot/`, to be packed into `data/afl-pilot/`.
+  - the outputs, packed into `data/afl-pilot/` (15 MB, by `afl/pack.py` via `afl/pack-pilot.sh`). The unpacked working
+    copies in `afl/runs/pilot/` were deleted after packing.
 - **Data collection:**
   - the 8 remaining release builds;
   - `afl/tree.py`, `afl/campaign.sh`, `afl/worker.sbatch` and `afl/collect.py`;

@@ -1,0 +1,23 @@
+{
+ "lib": "libtiff",
+ "rep": "3",
+ "stage": "seeds",
+ "version": "4.6.0",
+ "start_corpus": "seeds of 4.6.0",
+ "seed": "300",
+ "secs": "7200",
+ "aflpp": "v5.03c",
+ "slurm_job": "2044760",
+ "status": "ok",
+ "queue_entries": 5433,
+ "afl_version": "++5.03c",
+ "run_time": "7200",
+ "execs_done": "50734842",
+ "execs_per_sec": "7046.49",
+ "edges_found": "3759",
+ "total_edges": "10946",
+ "stability": "100.00%",
+ "exec_timeout": "20",
+ "saved_crashes": "0",
+ "saved_hangs": "95"
+}
