@@ -2,12 +2,12 @@
 
 Oct 21, 2026 · @Someone
 
-The previous version is kept in [`archive/PLAN_v2.md`](archive/PLAN_v2.md). This version was updated after Stage 1 runs 5–8.
-Stage 1 evidence for every change below is in [`sim/README.md`](../sim/README.md) (run log) and the `sim/results/` directories.
+The previous version is kept in [`PLAN_v2.md`](PLAN_v2.md). This version was updated after Stage 1 runs 5–8.
+Stage 1 evidence for every change below is in [`sim/README.md`](../../sim/README.md) (run log) and the `sim/results/` directories.
 
 ## Status and proposed changes (Nov 15, 2026)
 
-**Done since v3: Stage 2 fuzzer skeleton** ([`fuzzer/`](../fuzzer/README.md)).
+**Done since v3: Stage 2 fuzzer skeleton** ([`fuzzer/`](../../fuzzer/README.md)).
 - LibAFL 0.16.1 fuzzer: one operator family per execution (9 families), success = input added to
   the corpus, per-batch JSONL log of family counts, P(H_T | D) and fitted log c.
 - All section 7 policies are implemented, plus `adaptive-unscaled` and `dts` (below). The model
@@ -400,7 +400,7 @@ over time rather than as a single number.
 ## 6. Stage 1: simulation study (complete)
 
 All policies run on a synthetic K = 8-armed Bernoulli bandit where we control the shift between
-versions. Code, run commands and full results are in `sim/` (see [`sim/README.md`](../sim/README.md), runs 1–10;
+versions. Code, run commands and full results are in `sim/` (see [`sim/README.md`](../../sim/README.md), runs 1–10;
 run 10 is the consolidated sweep and its "Bottom line" summarises everything).
 
 - **Rates and decay:** rates are at fuzzing-like magnitudes (10⁻⁴ to 10⁻²) and decay over the
@@ -472,7 +472,7 @@ close-together rates.
     - "Controller beats 50/50" is detected only 9–65% of the time.
 - **Power:** see section 7.
 
-**Remaining before Stage 2** (details in [`sim/README.md`](../sim/README.md), "Proposed next steps").
+**Remaining before Stage 2** (details in [`sim/README.md`](../../sim/README.md), "Proposed next steps").
 
 1. **Decide the trial count and budget** (section 8).
 2. **Pre-register an equivalence margin** for "adaptive ≈ transfer where transfer helps", for example

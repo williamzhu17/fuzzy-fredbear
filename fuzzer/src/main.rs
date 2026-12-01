@@ -61,7 +61,7 @@ struct Args {
     target: String,
     #[arg(long, value_enum)]
     policy: PolicyKind,
-    /// batches.jsonl from uniform base runs on the previous version; builds the priors. Several
+    /// batches.jsonl from base runs on the previous version; builds the priors. Several
     /// files (one flag with several paths, or the flag repeated) are pooled by summing counts.
     #[arg(long, num_args = 1..)]
     base_log: Vec<PathBuf>,

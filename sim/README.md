@@ -4,7 +4,7 @@ Synthetic K=8-armed Bernoulli bandit standing in for mutation-operator families
 (plan sections 3–6). There is no fuzzer and no corpus: only per-operator success rates that differ
 between "version v" and "version v+1".
 
-- **Plan:** [`../docs/PLAN.md`](../docs/PLAN.md) is the current plan (v3), revised from these results.
+- **Plan:** [`../docs/archive/PLAN_v3.md`](../docs/archive/PLAN_v3.md) is the plan (v3, now archived), revised from these results.
   [`../docs/archive/PLAN_v2.md`](../docs/archive/PLAN_v2.md) is the version that existed before the simulation.
 - **Short version of the findings:** see [Bottom line](#bottom-line) below, then
   [Overall conclusions](#overall-conclusions) and [Proposed next steps](#proposed-next-steps).
@@ -927,7 +927,7 @@ Status of the previous list:
 | 8, 9 | Operator-level / evidence forgetting | not started (optional) |
 | — | Consolidated sweep of everything | done (run 10) |
 
-These are mirrored in `PLAN.md` section 6.
+These are mirrored in `docs/archive/PLAN_v3.md` section 6.
 
 **Before Stage 2:**
 

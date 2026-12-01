@@ -3,7 +3,8 @@
 #
 #   ./build.sh 1.6.40
 #
-# Produces build/<version>/: fredbear (the fuzzer), png.dict, seeds/ (PngSuite images).
+# Produces build/<version>/: fredbear (the fuzzer), png.dict, png-plus.dict (png.dict plus
+# mDCV/cLLI; see below), seeds/ (PngSuite images).
 # Every version uses its own tag's OSS-Fuzz harness; pick transitions where it is unchanged
 # (see fuzzer/README.md) so only the library differs.
 set -euo pipefail
@@ -50,6 +51,15 @@ clang -O1 -c "$HERE/../harness_shim.c" -o "$OUT/obj/harness_shim.o"
 ar rcs "$OUT/libharness.a" "$OUT"/obj/*.o
 
 cp "$OUT/src/contrib/oss-fuzz/png.dict" "$OUT/"
+# png-plus.dict: png.dict plus the mDCV and cLLI chunk names (new in 1.6.46). Without them no
+# input reaches the new chunk code (docs/archive/RESULTS_stage2.md, sections 2-3). The report's
+# runs use it for every libpng version, base runs and trials alike, so the dictionary never
+# changes within a transition.
+{
+    cat "$OUT/png.dict"
+    printf '\n# Added by fredbear (not in OSS-Fuzz): chunks new in libpng 1.6.46.\n'
+    printf 'section_mDCV="mDCV"\nsection_cLLI="cLLI"\n'
+} > "$OUT/png-plus.dict"
 cp "$OUT"/src/contrib/pngsuite/*.png "$OUT/seeds/"
 
 # Relinks fuzzer/target/release/fredbear against this version; copy it out before building another.

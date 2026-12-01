@@ -14,7 +14,8 @@ weighs both options and detects when old experience has become misleading.
 
 ## Start here
 
-1. [`docs/PLAN.md`](docs/PLAN.md): the current project plan (v3): problem, controller, Stage 2 design.
+1. [`docs/REPORT-PLAN.md`](docs/REPORT-PLAN.md): the current plan for the report: targets, transitions,
+   policies, planned comparisons and run design.
 2. [`sim/README.md`](sim/README.md): Stage 1 lab notebook. Read the **Bottom line** first, then
    **Overall conclusions** and **Proposed next steps**. The run log gives the exact command for every run.
 3. [`sim/results/final/summary.md`](sim/results/final/summary.md): tables from the consolidated final sweep.
@@ -22,8 +23,8 @@ weighs both options and detects when old experience has become misleading.
    operator families, and its next steps.
 5. [`docs/SLURM.md`](docs/SLURM.md): building and running fuzzing jobs on Stanford FarmShare
    compute nodes with Slurm.
-6. [`docs/RESULTS.md`](docs/RESULTS.md): Stage 2 results log: base runs, pilot, headroom probe and
-   the prior-weight check on libpng.
+6. [`docs/archive/`](docs/archive/): earlier plans (v2, v3) and the Stage 2 pilot results log
+   (`RESULTS_stage2.md`: libpng and libxml2, Nov 16–19).
 
 ## Layout
 
@@ -32,11 +33,12 @@ weighs both options and detects when old experience has become misleading.
 ├── README.md             this file
 ├── requirements.txt      pinned Python dependencies
 ├── docs/
-│   ├── PLAN.md           current project plan (v3)
-│   ├── RESULTS.md        Stage 2 results log (real fuzzing on libpng)
+│   ├── REPORT-PLAN.md    current plan for the report (real fuzzing only)
 │   ├── SLURM.md          running jobs on FarmShare compute nodes
 │   └── archive/
-│       └── PLAN_v2.md    plan before the Stage 1 simulation
+│       ├── PLAN_v2.md          plan before the Stage 1 simulation
+│       ├── PLAN_v3.md          plan after the simulation (superseded)
+│       └── RESULTS_stage2.md   Stage 2 pilot results log (libpng, libxml2)
 ├── fuzzer/               Stage 2 LibAFL fuzzer (Rust); see fuzzer/README.md
 └── sim/                  Stage 1 simulation
     ├── README.md         model, policies, scenarios, run log and findings

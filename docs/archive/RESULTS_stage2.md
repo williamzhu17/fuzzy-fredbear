@@ -2,7 +2,7 @@
 
 Results from real fuzzing of libpng and libxml2 on FarmShare. Newest findings first in the summary; experiments
 are in the order they ran. Every run used the fuzzer in `fuzzer/`, on FarmShare `iron` nodes
-through Slurm (see [`SLURM.md`](SLURM.md)). Raw outputs are in `fuzzer/runs/` on FarmShare. That
+through Slurm (see [`SLURM.md`](../SLURM.md)). Raw outputs are in `fuzzer/runs/` on FarmShare. That
 directory is git-ignored, so the numbers below are the record.
 
 ## Summary (updated Nov 18, 2026)

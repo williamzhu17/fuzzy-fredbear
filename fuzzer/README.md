@@ -16,6 +16,50 @@ cargo build --release
 cargo test --release
 ```
 
+## Report runs (`docs/REPORT-PLAN.md`)
+
+Six transitions on three targets: libpng 1.6.39 → 1.6.40 and 1.6.46 → 1.6.47, libxml2 2.14.5 →
+2.14.6 and 2.14.6 → 2.15.0, sqlite3 3.54.0 → 3.54.1 and 3.53.0 → 3.54.0. Run everything from
+`fuzzer/` and submit through `slurm/fresh` (see [`docs/SLURM.md`](../docs/SLURM.md)).
+
+```bash
+mkdir -p slurm-logs
+slurm/fresh sbatch slurm/build-report.sbatch    # every fuzzer and coverage build (~10 min, 8 CPUs)
+slurm/fresh sbatch slurm/smoke-report.sbatch    # 60 s end-to-end test under runs/smoke/ (~5 min)
+
+# 1. Base runs: 3 x 1 h fresh from seeds on each old version
+for tv in libpng:1.6.39 libpng:1.6.46 libxml2:2.14.5 libxml2:2.14.6 sqlite3:3.53.0 sqlite3:3.54.0; do
+    scripts/tasks.sh base "${tv%%:*}" "${tv#*:}" 3600 "1 2 3"
+done > runs/base-tasks.txt
+slurm/fresh sbatch -c 16 --mem=64G -t 02:20:00 slurm/pack.sbatch runs/base-tasks.txt   # 2 waves of 1 h
+
+# 2. Per transition: inherited corpus, N, then 5 policies x 5 seeds x 15 min (25 trials)
+scripts/inherited.sh sqlite3 3.54.0
+scripts/choose-n.py runs/sqlite3/base-3.54.0-{1,2,3}/batches.jsonl     # last line: N=...
+CAP_N=<N> scripts/tasks.sh main sqlite3 3.54.0 3.54.1 runs/sqlite3/small 900 "1 2 3 4 5" \
+    uniform fresh transfer adaptive mix50 > runs/sqlite3/small-tasks.txt
+slurm/fresh sbatch -c 16 --mem=48G -t 00:45:00 slurm/pack.sbatch runs/sqlite3/small-tasks.txt
+
+# 3. Score and compare (on a node with LLVM)
+scripts/coverage.py --replay targets/sqlite3/build/3.54.1-cov/replay \
+    --inherited runs/sqlite3/inherited-3.54.0.paths --out runs/sqlite3/small/coverage-llvm.csv \
+    --times 0,60,300,600,900 runs/sqlite3/small/*-*/
+scripts/analyze.py runs/sqlite3/small --t 900
+```
+
+| Piece | Notes |
+|---|---|
+| Dictionaries | libpng: `png-plus.dict` (the tag's `png.dict` plus `mDCV`, `cLLI`), written by `targets/libpng/build.sh`. libxml2: the tag's `xml.dict`. sqlite3: OSS-Fuzz's `sql.dict` (`dicts/sql.dict`, from google/oss-fuzz `projects/sqlite3`). `scripts/tasks.sh` picks the right one. |
+| sqlite3 build | `targets/sqlite3/build.sh` / `build-cov.sh`: the tag's amalgamation (configure + `make sqlite3.c`, needs `tclsh`) and `test/ossfuzz.c`, with OSS-Fuzz's `-D` limits but without `-DSQLITE_DEBUG` (its asserts would abort the in-process fuzzer). |
+| sqlite3 seeds | `targets/sqlite3/seeds.py`: 300 SQL cases of at most 4 KB from `test/fuzzdata1.db` at `version-3.53.0`, byte-identical for every version. |
+| N | `scripts/choose-n.py`: smallest power of ten with N × median family rate ≥ 1, from the pooled base runs. |
+| Statistics | `scripts/analyze.py`: the plan's four planned comparisons, exact Mann–Whitney for small samples, Holm. |
+
+Smoke test (Dec 1, job 2049989, 60 s runs): every step ran on all three small transitions. Speeds
+in the base runs: libpng about 53k, sqlite3 about 8k and libxml2 about 1.2k executions per second.
+Coverage builds report 6,292 (libpng 1.6.40), 57,870 (libxml2 2.14.6) and 36,024 (sqlite3 3.54.1)
+branches.
+
 ## Running a transition
 
 ```bash
@@ -33,7 +77,7 @@ $B --target toy-v2 --policy adaptive --base-log runs/base1/batches.jsonl \
   clock. The prior's weight is still capped at `--cap-n` per family, so pooling sharpens the
   rates without strengthening the prior.
 - `--base-from <secs>` (default 0) also drops each run's batches before that time, so the prior
-  can come from the late, mature-corpus part of the base runs (`docs/RESULTS.md`, section 8).
+  can come from the late, mature-corpus part of the base runs (`docs/archive/RESULTS_stage2.md`, section 8).
 - Corpus directories are loaded in the order given. An input that adds no coverage over those
   loaded before it is kept as disabled (stored but never mutated), so this is a one-pass merge,
   not a full minimization. List the directories in the same order for every trial.
@@ -94,7 +138,7 @@ execution than libpng.
 
 ## Measuring a main run
 
-These scripts are used for the libxml2 main runs (`docs/RESULTS.md`, sections 6 and 7):
+These scripts are used for the libxml2 main runs (`docs/archive/RESULTS_stage2.md`, sections 6 and 7):
 
 | Script | Does |
 |---|---|

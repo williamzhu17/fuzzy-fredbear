@@ -8,11 +8,16 @@ Outcomes per trial (gains over the trial's own t = 0, at --t seconds, wall-clock
   edges     fredbear's own edge count (<trial>/coverage.csv)
   inputs    new corpus inputs (<trial>/coverage.csv corpus column; equals the files in new/)
 
-Comparisons, fixed before the main run was analysed (Nov 17, 2026):
-  adaptive vs transfer, adaptive vs uniform, transfer vs fresh.
-Each uses a two-sided Mann-Whitney U test (normal approximation with tie correction) and the
-Vargha-Delaney A12 effect size (P(first > second) + 0.5 P(tie)), Holm-corrected across the three
-comparisons within each outcome. Other pairs are printed as exploratory, uncorrected.
+Planned comparisons (docs/REPORT-PLAN.md, Dec 1, 2026):
+  transfer vs fresh, adaptive vs transfer, adaptive vs fresh, adaptive vs mix50.
+The pilots (docs/archive/RESULTS_stage2.md, sections 6-8) used
+  --planned adaptive:transfer,adaptive:uniform,transfer:fresh
+Each uses a two-sided Mann-Whitney U test and the Vargha-Delaney A12 effect size
+(P(first > second) + 0.5 P(tie)), Holm-corrected across the planned comparisons within each
+outcome. Other pairs are printed as exploratory, uncorrected. The p-value is exact (all splits of
+the pooled values, ties as midranks) when the two samples have at most EXACT_MAX values together,
+as with the report's 5 trials per policy; otherwise it uses the normal approximation with tie and
+continuity correction, as in the pilots (20 per policy).
 """
 import argparse
 import csv
@@ -23,11 +28,43 @@ import statistics
 from collections import defaultdict
 from itertools import combinations
 
-PLANNED = [("adaptive", "transfer"), ("adaptive", "uniform"), ("transfer", "fresh")]
+PLANNED = [("transfer", "fresh"), ("adaptive", "transfer"), ("adaptive", "fresh"), ("adaptive", "mix50")]
+EXACT_MAX = 20
+
+
+def midranks(values):
+    allv = sorted((v, i) for i, v in enumerate(values))
+    ranks = [0.0] * len(values)
+    i = 0
+    while i < len(allv):
+        j = i
+        while j + 1 < len(allv) and allv[j + 1][0] == allv[i][0]:
+            j += 1
+        for k in range(i, j + 1):
+            ranks[allv[k][1]] = (i + j) / 2 + 1
+        i = j + 1
+    return ranks
+
+
+def mann_whitney_exact(x, y):
+    """Two-sided exact p-value: the share of all ways to split the pooled values into groups of
+    len(x) and len(y) whose rank sum is at least as far from its mean as the observed one."""
+    n1, n = len(x), len(x) + len(y)
+    ranks = midranks(x + y)
+    mean = n1 * (n + 1) / 2
+    obs = abs(sum(ranks[:n1]) - mean)
+    hits = total = 0
+    for group in combinations(ranks, n1):
+        total += 1
+        hits += abs(sum(group) - mean) >= obs - 1e-9
+    return hits / total
 
 
 def mann_whitney(x, y):
-    """Two-sided p-value, normal approximation with tie and continuity correction."""
+    """Two-sided p-value: exact for small samples, else the normal approximation with tie and
+    continuity correction."""
+    if len(x) + len(y) <= EXACT_MAX:
+        return mann_whitney_exact(x, y)
     n1, n2 = len(x), len(y)
     allv = sorted((v, i) for i, v in enumerate(x + y))
     ranks = [0.0] * (n1 + n2)
@@ -78,7 +115,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("root")
     ap.add_argument("--t", type=int, default=900)
-    ap.add_argument("--planned", help="planned comparisons as a:b,c:d (default: the three above)")
+    ap.add_argument("--planned", help="planned comparisons as a:b,c:d (default: the four above)")
     a = ap.parse_args()
     planned_pairs = ([tuple(x.split(":")) for x in a.planned.split(",")] if a.planned else PLANNED)
 
@@ -104,7 +141,7 @@ def main():
             continue
         print(f"\n## {outcome} gained by t = {a.t} s")
         print(f"{'policy':14s} {'n':>3s} {'mean':>8s} {'median':>8s} {'sd':>7s} {'min':>6s} {'max':>6s}")
-        known = ["uniform", "fresh", "transfer", "adaptive", "dts"]
+        known = ["uniform", "fresh", "transfer", "adaptive", "mix50", "dts"]
         for p in [k for k in known if k in pols] + sorted(set(pols) - set(known)):
             v = pols.get(p)
             if v:

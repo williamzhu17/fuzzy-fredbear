@@ -24,7 +24,7 @@ from multiprocessing import Pool
 
 PROFDATA = "llvm-profdata-18"
 COV = "llvm-cov-18"
-IGNORE = r"fuzz/|replay_main"
+IGNORE = r"fuzz/|ossfuzz\.c|replay_main"  # harness files: libxml2 fuzz/, libpng contrib/oss-fuzz/, sqlite3 test/ossfuzz.c
 
 
 def replay(binary, paths, profraw):

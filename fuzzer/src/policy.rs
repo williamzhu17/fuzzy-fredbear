@@ -57,7 +57,8 @@ impl BetaPrior {
     }
 }
 
-/// Per-family successes `s` out of `n` executions from uniform-choice base runs on version v.
+/// Per-family successes `s` out of `n` executions from base runs on version v (any policy:
+/// each family uses its own counts).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BaseCounts {
     pub families: Vec<String>,
