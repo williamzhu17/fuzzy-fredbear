@@ -2,8 +2,9 @@
 
 Nov 30, 2026. Follows the fredbear stopping study (`docs/RESULTS-STOPPING.md` in git history at `badc096`).
 
-**Status (Nov 30):** steps 0 and 1 are done. AFL++ v5.03c (commit `dbaf119`) is built, and all six pilot releases
-built and passed the seed check. The step 2 pilot runs started at 13:31 (jobs 2044758–60).
+**Status (Nov 30):** steps 0–3 are done. AFL++ v5.03c (commit `dbaf119`) is built, the six pilot releases are built,
+and the pilot ran (jobs 2044758–60, results below). Step 3 chose the data collection design: 5/15/30-minute cuts,
+4 versions, 3 lineages, 360 campaigns on `interactive`. Step 4 has not started.
 
 ## Why
 
@@ -109,42 +110,228 @@ the fuzzer changes the curve shape, and whether the fredbear results so far tran
 same target, so wall time is about 4–5 h. Run it on the `normal` partition, excluding the overloaded
 `rye` nodes, or on `interactive`.
 
-## Step 3: decision point (talk before running more)
+## Pilot results (Nov 30)
 
-From the pilot, decide for each target:
+Curves rebuilt with `afl/curves.py`, which matches AFL++'s own `edges_found` to within 1 edge. The table is from
+`afl/levels.py afl/runs/pilot`. Times are in minutes; ranges are over the 3 repeats.
 
-| What we see on v+1 (inherited) | Decision |
+| Run | Gain in 2 h | Share of the 2 h gain by 10 / 30 min | To 95% | Rate after 30 min |
+|---|---|---|---|---|
+| libpng 1.6.46, seeds | ~945 | 93–94% / 94–98% | 18–37 | 0.2–0.6 edges/min |
+| libxml2 2.15.0, seeds | ~3,150 | 77–79% / 95–96% | 20–35 | 1.3–1.8 edges/min |
+| libtiff 4.6.0, seeds | ~2,720 | 71–77% / 80–92% | 52–69 | 2.5–6.1 edges/min |
+| libpng 1.6.47, inherited | 24–79 | n/a (nearly flat) | n/a | ~0 |
+| libxml2 2.15.1, inherited | 58–79 | n/a (nearly flat) | n/a | 0.1–1 |
+| libtiff 4.7.0, inherited (1 run) | 50 | n/a (nearly flat) | n/a | ~0.1, one late burst |
+
+- **From seeds,** libpng and libxml2 have levelled out by 30 minutes. libtiff still finds 8–20% of its gain after 30
+  minutes.
+- **Inherited from a 2-hour corpus,** all three are nearly flat on v+1 from the first minutes. A 2-hour stage 1 is much
+  longer than the campaigns we will run, so in the data collection v+1 inherits a 5–30-minute corpus instead. That leaves
+  more to find on v+1, and makes the stopping decision non-trivial.
+- **Problems found:**
+  - 2 of 3 libtiff stage-2 runs aborted at startup: an inherited input took more than 1 s on 4.7.0, and AFL++ refuses
+    timing-out seeds. Fix: a fixed `-t` per target, plus `AFL_IGNORE_SEED_PROBLEMS=1`.
+  - `-i` files already named `id:NNNNNN,...` keep their names, including stage 1's `time:` stamps. `curves.py` now
+    treats the entries listed in `inherited-in/` as time 0. Step 4 avoids the problem by renaming cut corpora (see below).
+  - libpng 1.6.47's map has ~300 fewer edges than 1.6.46's for the same corpus. Edge counts are per binary, so this is
+    expected to differ, but it is worth a look.
+
+## Step 3: decision (Nov 30)
+
+| Choice | Decision |
 |---|---|
-| Levels out well within 30 min | Keep it; 30-min campaigns |
-| Levels out between 30 and 60 min | Keep it; 60-min campaigns, or 30 min if the late rate is already below threshold |
-| Still climbing at 60 min | Drop it, or keep it only as the "never stop" contrast |
+| Targets | All three. libtiff is kept despite its slow from-seeds curve: only the root campaign starts from seeds, and the inherited runs are flat. If its trees still climb at 30 minutes, it becomes the "never stop" contrast. |
+| Campaign length | 30 minutes |
+| Cut points | **5, 15 and 30 minutes** |
+| Chain length | **4 versions** (3 transitions) |
+| Repeats | 3 independent lineages per target |
+| Where | `interactive` (16 CPUs, starts in seconds). `normal` was too congested on Nov 30: `--test-only` estimated a 10–18 h wait for 256 CPUs, with 628 jobs pending. |
+| Size | **360 campaigns, ~190 CPU-hours, ~12–13 h** of wall time |
+| Data | **Committed to the repo** under `data/`, packed per campaign (see "Data layout") |
 
-- If libxml2 and libtiff both keep climbing, focus on libpng and add other **small** OSS-Fuzz targets
-  that level out quickly. Candidates: zlib, giflib, libjpeg-turbo, lcms, libyaml. Each needs a release
-  range where its harness doesn't change.
-- Then choose the **cut points** for stopping. They should be denser early, e.g. {5, 10, 20, 30} min
-  for 30-min campaigns, placed where the inherited curves actually change.
+No second pilot: the first campaigns act as the pipeline check (stage A below).
 
-## Later (after the decision point, not part of this pilot)
+Other designs considered, all with 3 lineages × 3 targets and ~32 minutes per campaign:
 
-Full data collection with the chosen targets, horizon and cut points, as discussed:
-- main chains (each version inherits the full previous corpus), with about 5 lineages;
-- one-level branch runs from corpora cut at each cut point;
-- a few two-level branches, to test whether a corpus deficit carries over more than one version;
-- from-seeds runs as an ablation;
-- train on the earlier versions, and test on the last versions of each chain and on one held-out
-  target.
+| Design | Campaigns | CPU-hours | Wall time at 16 CPUs |
+|---|---|---|---|
+| 4 cuts (5/10/20/30), 3 versions | 189 | ~100 | ~7 h |
+| **3 cuts (5/15/30), 4 versions** | **360** | **~190** | **~12–13 h** |
+| 4 cuts, 4 versions | 765 | ~410 | ~26 h |
+| 4 cuts, 5 versions | 3,069 | ~1,650 | ~4.3 days |
 
-The size and cost of that run will be worked out at the decision point.
+## Step 4: data collection (not started)
 
-## Deliverables of this pilot
+### Release chains (harness unchanged in each)
 
-- The pinned AFL++ build (`afl/build-aflpp.sbatch`) and `afl/build-target.sh` for the three targets.
-- The pilot launcher (`afl/pilot.sbatch`), and the raw outputs in `afl/runs/pilot/` (`plot_data`,
-  `fuzzer_stats`, `queue/`).
-- An AFL++ loader in `stopping/data.py`.
-- `docs/RESULTS-AFL.md`: curves per target (seeds and inherited), the levelling-out table, the
-  comparison with fredbear, and the recommendation for step 3.
+| Target | v0, v1, v2, v3 | Notes |
+|---|---|---|
+| libpng | 1.6.47, 1.6.48, 1.6.49, 1.6.50 | `contrib/oss-fuzz` unchanged; 130–850 lines of C change per step |
+| libxml2 | 2.15.0, 2.15.1, 2.15.2, 2.15.3 | `fuzz/xml.c`, `fuzz/fuzz.c` unchanged |
+| libtiff | 4.4.0, 4.5.0, 4.5.1, 4.6.0 | 4.4.0 → 4.5.0 only reformats the harness (clang-format). 4.7.1 changes it. |
+
+- Already built: 1.6.47, 2.15.0, 2.15.1 and 4.6.0.
+- Still to build (8): 1.6.48, 1.6.49, 1.6.50, 2.15.2, 2.15.3, 4.4.0, 4.5.0 and 4.5.1.
+- Each is built with `afl/build-target.sh` and checked with the seed check. libpng 1.6.48+ and libtiff 4.4.0 may need
+  build-script tweaks.
+- A 5th version (1.6.51, 2.15.4, 4.7.0) is possible later: the tree grows one level from the kept depth-3 queues.
+
+### The tree
+
+Each version is a stop-or-continue decision, made at one of the cut points. So for each lineage we run the **full tree**
+of choices:
+- the root is a 30-minute campaign on v0 from seeds;
+- each campaign on v_k has 3 children on v_{k+1}, started from its corpus cut at 5, 15 and 30 minutes;
+- every node is one 30-minute campaign. Its curve gives the reward of every stopping time on that version, and its
+  queue gives the three corpora for its children. Cutting costs nothing extra: the corpus at cut c is the starting
+  corpus plus every queue entry with `time:` ≤ c.
+
+This makes the evaluation **exact** for any policy that stops at a cut point, across all 4 versions. That includes the
+case where an early stop's smaller corpus hurts later versions, which is the effect the study is about (option 3 of the
+corpus-carry-over discussion). No assumption is needed about how far a corpus deficit carries.
+
+A stopping time between cuts (e.g. 10 minutes) is still evaluated exactly for that version's reward. Its corpus effect
+is approximated by the nearest cut below it (5 minutes).
+
+**Repeats.** "3 reruns" means 3 independent lineages: whole trees with different seeds. Rerunning every node 3 times
+and branching from each rerun would grow as 9^k. Rerunning every node 3 times but branching from only one rerun costs
+the same as 3 lineages, but it measures noise at a node rather than over whole chains, and the stopping models need the
+chain-level variation.
+
+**Seeds.** Each campaign's `-s` is a hash of (target, lineage, node). Two runs of the same node in different lineages
+therefore differ, and a rerun of a failed node repeats it exactly.
+
+### Size and cost
+
+| Depth (version) | Campaigns per lineage | All 3 targets × 3 lineages |
+|---|---|---|
+| 0 (v0, from seeds) | 1 | 9 |
+| 1 | 3 | 27 |
+| 2 | 9 | 81 |
+| 3 | 27 | 243 |
+| **Total** | **40** | **360** |
+
+- **CPU-hours.** Fuzzing is 360 × 0.5 h = 180 CPU-hours. With about 2 minutes of overhead per campaign (dry-run
+  calibration of the inherited corpus, curve replay, packing), the total is **~190 CPU-hours**. One campaign uses 1 CPU.
+- **Wall time on `interactive`** (16 campaigns at once):
+  - level by level: 1 + 2 + 6 + 16 = 25 waves of ~32 minutes, **~13.3 h**;
+  - with the work queue below, which starts a node as soon as its parent is done: close to 190 / 16 ≈ **12 h**. The
+    critical path (4 campaigns in a row) is only ~2.1 h.
+- **Plus setup** of ~1–2 h: builds, the runner, and stage A.
+- `normal` CPUs that start later can join the same work queue and shorten this.
+
+### Running it
+
+- **Jobs:** 4 jobs on `interactive`, each `-c 4 --mem=16G` (4 GB per campaign), within its 16-CPU, 64-GB, 4-job limit.
+  Each job runs 4 workers.
+- **Work queue:** a worker claims the next ready node (its parent's queue is packed), with `mkdir` as an atomic claim on
+  NFS. It prefers the deepest ready node, so lineages finish early. A worker exits when no node is left.
+- **Campaigns** run in node-local `$TMPDIR` and are packed into `data/` when they end. The parent's
+  `queue.tar.zst` is unpacked into `$TMPDIR` to make the cut.
+- **Fixed AFL++ settings**, as in the pilot, plus:
+  - a fixed `-t` per target instead of AFL++'s auto timeout, which changed with the corpus in the pilot (20 ms from
+    seeds, 560 ms on inherited libtiff). Proposed: libpng 50 ms, libxml2 200 ms, libtiff 1000 ms;
+  - `AFL_IGNORE_SEED_PROBLEMS=1`;
+  - libtiff `-m 3584`, under the 4 GB per campaign. fredbear needed up to 3.5 GB.
+- **Cut corpora:** the parent's start corpus plus its queue entries with `time:` ≤ c, copied under plain names
+  (`c<NNNNNN>`). AFL++ then renames them `id:...,time:0,orig:...`, so every campaign's `time:` stamps are its own.
+- **Stages:**
+  - **Stage A:** lineage 1, depths 0–1, all targets: 12 campaigns, ~1.1 h. This is the pipeline check. Look at the
+    curves, the cut sizes and `execs_per_sec` before going on.
+  - **Stage B:** everything else. The workers pick it up without a restart.
+- **Failure handling:** a node that fails, or runs at under half its target's median `execs_per_sec`, is rerun with the
+  same seed before its children start. Every rerun is recorded in `meta.json`.
+
+**New code:**
+- `afl/tree.py`: the node list, the claim and ready logic, the cut corpora, and a status summary;
+- `afl/campaign.sh`: one node: fuzz, then `curves.py`, then pack, then `meta.json`;
+- `afl/worker.sbatch`: one `interactive` job with 4 workers;
+- `afl/collect.py`: builds `nodes.csv` and `curves.npz`;
+- an AFL++ loader in `stopping/data.py`.
+
+### Data layout (committed to git)
+
+All the data is kept in the repo under `data/`. Each campaign is packed as soon as it ends, so there is no zip step at
+the end, and NFS never holds the unpacked queues. Millions of small files make NFS slow: deleting `fuzzer/` took
+minutes.
+
+```
+data/
+├── README.md                     layout, AFL++ commit, settings, chains, how to unpack
+├── afl-pilot/<lib>/rep<r>/<campaign>/   the Nov 30 pilot, packed the same way (18 campaigns)
+└── afl/<lib>/
+    ├── nodes.csv                 one row per node (below); rebuilt by afl/collect.py
+    ├── curves.npz                every node's curve on a 1-second grid, plus node ids (for the stopping code)
+    └── L<1..3>/<node>/           one directory per campaign
+        ├── meta.json             target, lineage, node, depth, version, parent, cut, seed, -t/-m, host,
+        │                         Slurm job, start/end, exit status, execs/s, seeds skipped, reruns
+        ├── coverage.csv          exact curve: t_s,edges,entries (t = 0 is the starting corpus)
+        ├── fuzzer_stats, fuzzer_setup, plot_data   AFL++'s own outputs
+        ├── afl.log.zst           the dry-run section and the last 200 lines (see below)
+        └── queue.tar.zst         queue/, crashes/ and hangs/ (zstd -19): the children's cuts, and later replays
+```
+
+- **Sizes, measured on the pilot's 2-hour campaigns** (30-minute ones are smaller):
+
+  | Target | `queue/`: raw → `queue.tar.zst` | Other files, compressed |
+  |---|---|---|
+  | libpng | ~1,800 files → 0.13 MB | ~0.1 MB |
+  | libxml2 | 117–126 MB → 1.1–1.4 MB | 0.2–0.4 MB |
+  | libtiff | 47 MB → 0.9 MB | 0.3 MB |
+
+- **`afl.log`:** with `AFL_NO_UI` it gets a status line every few seconds, 79 MB for one 2-hour libpng run. We keep the
+  dry-run section (which seeds were loaded or skipped) and the last 200 lines, compressed.
+- **Total:** at most ~2 MB per node, so **under ~0.5 GB** for the 360 campaigns plus the pilot. That is within
+  GitHub's limits: 100 MB per file, and repositories are best kept under about 1 GB. Every file here is at most a few
+  MB.
+- **The catch:** these files stay in the git history for good, and every clone downloads them. That is acceptable at
+  this size. If it grows (a 5th version, more targets), the alternative is to keep `nodes.csv` and `curves.npz` in git,
+  and attach the `queue.tar.zst` files as per-target archives to a GitHub release.
+- **Commits:** `data/` is committed once per target after `afl/collect.py`, not while workers are writing. Unpacked
+  working copies (`afl/runs/`) stay git-ignored.
+
+**Node names** are the path of cut choices from the root:
+- `r` is v0 from seeds;
+- `r-05` is v1 from the root's 5-minute cut;
+- `r-05-30` is v2 from `r-05`'s 30-minute cut;
+- and so on, to depth 3 (`r-c1-c2-c3`).
+
+A node's version is v at its depth, and its parent is its name minus the last cut. Lineage and node together identify
+every campaign. The all-30 path (`r-30-30-30`) is the "never stop early" chain.
+
+**`nodes.csv` columns:**
+- `lib`, `lineage`, `node`, `depth`, `version`, `parent`, `cut`;
+- `start_edges`, `edges_5`, `edges_10`, `edges_15`, `edges_20`, `edges_30`, `corpus_in`, `corpus_out`;
+- `execs_per_sec`, `stability`, `seeds_skipped`, `status`.
+
+### Train / test split
+
+Two held-out tests. All learned parts (the hierarchical release-ratio prior and the cost-to-go of a smaller corpus) are
+fitted on training data only.
+1. **Later versions:** train on v0 → v1 and v1 → v2, and test on v2 → v3 (depth 3) in every lineage and target. To
+   keep the test clean, tune the method on depths 0–2 only, and run it once on depth 3.
+2. **Held-out target:** train on two targets, and test on the whole tree of the third (leave-one-target-out, 3 folds).
+
+Lineages are not split. They are repeats of the same process, and give the spread of every test result.
+
+**Evaluation.** A policy picks a stopping time at each version, which gives one path through each tree. Its reward is
+the sum, over the 4 versions, of the edges gained minus λ × CPU-time. That uses each node's exact curve up to the chosen
+stop. All 3^4 = 81 fixed-cut paths are known exactly, so the best path in hindsight (the oracle) and the regret of any
+policy are exact.
+
+## Deliverables
+
+- **Pilot (done):**
+  - the pinned AFL++ build (`afl/build-aflpp.sbatch`), `afl/build-target.sh` and `afl/pilot.sbatch`;
+  - `afl/curves.py` and `afl/levels.py`;
+  - raw outputs in `afl/runs/pilot/`, to be packed into `data/afl-pilot/`.
+- **Data collection:**
+  - the 8 remaining release builds;
+  - `afl/tree.py`, `afl/campaign.sh`, `afl/worker.sbatch` and `afl/collect.py`;
+  - `data/afl/` (layout above), committed;
+  - the AFL++ loader in `stopping/data.py`;
+  - `docs/RESULTS-AFL.md`: the pilot, the trees, and the stopping results.
 
 ## Risks
 
@@ -156,5 +343,9 @@ The size and cost of that run will be worked out at the decision point.
 - **Edge counts are approximate:** AFL++'s bitmap can have hash collisions, and counts are per binary,
   so not comparable across versions in absolute terms. That's fine, since the study uses gains within
   a version. We can replay with llvm-cov later if exact branch coverage is needed.
+- **`interactive` limits:** the whole run depends on 16 CPUs for ~12 h. Jobs there can last up to 1 day, and a worker
+  that dies leaves its claimed node to be rerun. If `interactive` is unavailable, the same workers run on `normal`.
+- **Seed problems:** timing-out or crashing inherited inputs (the pilot's libtiff aborts) are skipped with
+  `AFL_IGNORE_SEED_PROBLEMS=1`, and the number skipped is logged in `meta.json`.
 - **Busy nodes:** the `rye` nodes were heavily oversubscribed, at a load of 220 on 1 CPU per trial.
   Exclude them, and check executions per second in `fuzzer_stats` against the other runs.
