@@ -27,25 +27,22 @@ mkdir -p slurm-logs
 slurm/fresh sbatch slurm/build-report.sbatch    # every fuzzer and coverage build (~10 min, 8 CPUs)
 slurm/fresh sbatch slurm/smoke-report.sbatch    # 60 s end-to-end test under runs/smoke/ (~5 min)
 
-# 1. Base runs: 3 x 1 h fresh from seeds on each old version
-for tv in libpng:1.6.39 libpng:1.6.46 libxml2:2.14.5 libxml2:2.14.6 sqlite3:3.53.0 sqlite3:3.54.0; do
-    scripts/tasks.sh base "${tv%%:*}" "${tv#*:}" 3600 "1 2 3"
-done > runs/base-tasks.txt
-slurm/fresh sbatch -c 16 --mem=64G -t 02:20:00 slurm/pack.sbatch runs/base-tasks.txt   # 2 waves of 1 h
-
-# 2. Per transition: inherited corpus, N, then 4 policies x 5 seeds x 15 min (20 trials)
-scripts/inherited.sh sqlite3 3.54.0
-scripts/choose-n.py runs/sqlite3/base-3.54.0-{1,2,3}/batches.jsonl     # last line: N=...
-CAP_N=<N> scripts/tasks.sh main sqlite3 3.54.0 3.54.1 runs/sqlite3/small 900 "1 2 3 4 5" \
-    fresh transfer adaptive mix50 > runs/sqlite3/small-tasks.txt
-slurm/fresh sbatch -c 16 --mem=48G -t 00:45:00 slurm/pack.sbatch runs/sqlite3/small-tasks.txt
-
-# 3. Score and compare (on a node with LLVM)
-scripts/coverage.py --replay targets/sqlite3/build/3.54.1-cov/replay \
-    --inherited runs/sqlite3/inherited-3.54.0.paths --out runs/sqlite3/small/coverage-llvm.csv \
-    --times 0,60,300,600,900 runs/sqlite3/small/*-*/
-scripts/analyze.py runs/sqlite3/small --t 900
+# Everything else: 6 base jobs -> 6 main jobs -> 6 score jobs, submitted by the driver as the
+# interactive QOS frees slots (4 submitted jobs per user, pending included). It exits on any
+# event that needs a look (a failed, stalled, slow or overlong job); start it again to continue.
+# Finished state is in the jobs file, so restarting is safe.
+scripts/monitor-report.py runs/report-jobs.tsv --submit --every 120
 ```
+
+The driver's steps, one Slurm job each, so one failure does not take the others down:
+
+| Step | Job | Does |
+|---|---|---|
+| base | `slurm/report-base.sbatch <target> <old>` (3 CPUs, ~1 h) | 3 × 1 h fresh runs from seeds on the old version. |
+| main | `slurm/report-main.sbatch <target> <old> <new> <label>` (4 CPUs, ~75 min) | inherited corpus (`scripts/inherited.sh`), N (`scripts/choose-n.py` → `choose-n.txt`), then 4 policies × 5 seeds × 15 min (`tasks.txt`). |
+| score | `slurm/report-score.sbatch <target> <old> <new> <label>` (4 CPUs, minutes; needs LLVM) | `scripts/coverage.py` → `coverage-llvm.csv`, then `scripts/analyze.py` → `analysis.txt`. |
+
+Every job can be resubmitted: it keeps finished runs and moves unfinished ones to `runs/<target>/.failed/`. The driver resubmits a failed step, up to 3 jobs per step, and logs to `runs/report-monitor.log`. Outputs go to `runs/<target>/<small|large>/`.
 
 | Piece | Notes |
 |---|---|
@@ -54,6 +51,8 @@ scripts/analyze.py runs/sqlite3/small --t 900
 | sqlite3 seeds | `targets/sqlite3/seeds.py`: 300 SQL cases of at most 4 KB from `test/fuzzdata1.db` at `version-3.53.0`, byte-identical for every version. |
 | N | `scripts/choose-n.py`: smallest power of ten with N × median family rate ≥ 1, from the pooled base runs. |
 | Statistics | `scripts/analyze.py`: the plan's four planned comparisons, exact Mann–Whitney for small samples, Holm. |
+| Timeout | `--timeout` (default 25 s, OSS-Fuzz's value). LibAFL's in-process executor ends the whole run (exit code 55) when one input exceeds it. Its own default of 5 s killed two sqlite3 base runs, below sqlite's 10-s cutoff per statement. |
+| LLVM | `llvm-cov-18` and `llvm-profdata-18` are on iron-01, 07, 08, 09 and 12, not on 04, 10 or 11; `report-score.sbatch` excludes the rest. |
 
 Smoke test (Dec 1, job 2049989, 60 s runs): every step ran on all three small transitions. Speeds
 in the base runs: libpng about 53k, sqlite3 about 8k and libxml2 about 1.2k executions per second.

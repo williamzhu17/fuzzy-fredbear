@@ -85,8 +85,8 @@ and 3.54.0. Three runs on each makes 18 base runs, 18 core-hours in all.
 ### Prior weight N
 
 N is how many executions of new-version evidence one family's old data is worth, at most. It is
-set once per target from that target's base runs, before any main run, and never tuned on
-main-run results.
+set once per transition, from that transition's own base runs on the old version, before its main
+trials start, and never tuned on main-run results.
 
 **How the prior uses it** (`PriorSet::build`, `fuzzer/src/policy.rs`). For each family i, the
 pooled base runs give s_i successes in n_i executions:
@@ -94,7 +94,7 @@ pooled base runs give s_i successes in n_i executions:
 - **Transfer prior:** Beta(1 + w_i·p̂_i, 1 + w_i·(1 − p̂_i)), where w_i = min(n_i, N). Its mean is
   about p̂_i, and it holds about w_i·p̂_i pseudo-successes.
 - **Calibrated prior:** the same, with every family's p̂_i replaced by the mean of all nine.
-- `transfer`, `adaptive` and `mix50` all use these priors, so they share one N per target.
+- `transfer`, `adaptive` and `mix50` all use these priors, so they share one N per transition.
   `fresh` uses no prior.
 
 **Why N is needed.** If w_i were n_i itself, three 1-hour base runs would give the top family a
@@ -116,7 +116,7 @@ This rule reproduces the values from the pilots:
   5.7 pseudo-successes. N = 10⁵ would give 0.57.
 - **libxml2:** rates of 10⁻⁴ to 10⁻³, so N = 10⁴, giving a few pseudo-successes per family.
 
-**What to report for each target.**
+**What to report for each transition.**
 - N, and every family's p̂_i and pseudo-successes w_i·p̂_i.
 - Which families were capped by n_i < N. This can happen with fresh base runs.
 - **The prior's total weight**, Σ w_i·p̂_i, against the median number of successes in a fresh
@@ -125,8 +125,8 @@ This rule reproduces the values from the pilots:
   prior was worth about one whole trial. On libxml2 it was worth much less (trials found about
   200 successes).
 
-The fresh base runs give new rates, so N is recomputed with this rule for all three targets. It
-may stay at 10⁶ for libpng and 10⁴ for libxml2.
+The fresh base runs give new rates, so N is recomputed with this rule for all six transitions.
+The two transitions of one target may end up with different N.
 
 ### Setup
 
@@ -176,11 +176,13 @@ exploratory and uncorrected.
 
 The same policy varied between jobs as much as the effects being measured (`archive/RESULTS_stage2.md` section
 8). So:
-- **All four policies for a transition run in one job.** The waves are interleaved: seeds are the
-  outer loop, so every wave holds one trial of each policy per seed.
+- **All four policies for a transition run in one job, on 4 CPUs.** Seeds are the outer loop, so
+  each wave of 4 trials is one seed of every policy.
 - **Trials:** 5 per policy (seeds 1–5), 15 min each, starting from the merged corpus of the old
-  version's three base runs and the pooled prior. That is 20 trials per transition, run on a
-  16-core node as a wave of 16 (seeds 1–4) and a wave of 4 (seed 5).
+  version's three base runs and the pooled prior. That is 20 trials per transition, in 5 waves.
+- **One job per old version's base runs (3 CPUs) and one per transition's main trials,** chained
+  in Slurm so each main job starts when its own base runs finish. A failure only affects its own
+  job, and a resubmitted job keeps the runs that already finished.
 - **Why 5 × 15 min:** the time limit. 15 minutes because the effect being tested is transfer's head
   start, which the pilots showed early in a campaign, and N is set for 15-minute trials. 5 trials
   because that is the fewest that can still give a significant result within one transition (see
@@ -188,9 +190,9 @@ The same policy varied between jobs as much as the effects being measured (`arch
 - **Cost:** 5 core-hours per transition, plus startup (executing the inherited corpus once per
   trial, under a minute in the pilots). Six transitions come to 30 core-hours, plus 18 core-hours
   of base runs: 48 core-hours in all.
-- **Wall-clock time:** the `interactive` queue allows 16 CPUs per user at a time. The 18 base runs
-  take two 1-hour waves (about 2 h). Each transition's 20 trials take two 15-minute waves (about
-  35 min), and the six transitions run one after another (about 3.5 h). About 5.5 h in all.
+- **Wall-clock time:** the `interactive` queue allows 16 CPUs and 4 running jobs per user. Four
+  base jobs run first (1 h), then the last two base jobs alongside the first main jobs. Each main
+  job takes about 1.5 h (5 waves of 15 min plus corpus loading, then scoring). About 4 h in all.
 - **Existing results.** Sections 6–7 ran without mix50, in separate jobs per batch of arms, and
   with priors from `uniform` base runs. The report presents them as pilots that motivated this
   design, not in the main tables.
@@ -254,3 +256,11 @@ counts and headroom to be treated as one sample.
   prior is measured in a different regime than it is used in.
 - Fresh base runs measure the families fresh rarely used less precisely, and the prior inherits
   whatever ranking fresh settled on.
+- Every run uses a 25-s per-input timeout (OSS-Fuzz's value; `--timeout`). LibAFL's in-process
+  executor ends the whole run when one input exceeds it, so an input that slow kills a run rather
+  than being skipped. The first runs used LibAFL's default of 5 s, which killed two sqlite3 base
+  runs (3.54.0 seed 3 after 69 s, 3.53.0 seed 1 after 52 min), below sqlite's own 10-s cutoff per input. Raising the limit
+  does not change any run that survived, because none of them had an input over 5 s. The killed
+  runs were rerun with the same seeds. Inputs can grow to LibAFL's 1 MB default and are not capped
+  lower, so a run whose corpus fills with large, slow inputs runs slowly (libpng 1.6.46 seed 3:
+  under 1k execs/s against about 50k for the others).

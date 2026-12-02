@@ -1,0 +1,45 @@
+
+## branches gained by t = 900 s
+policy           n     mean   median      sd    min    max
+fresh            5     62.4     53.0    38.2     22    120
+transfer         5     58.4     47.0    26.7     35     91
+adaptive         5     66.0     63.0    26.5     30     97
+mix50            5     58.8     61.0    27.1     26     94
+planned (Holm across these):
+  transfer      vs fresh         A12 = 0.48  p = 1.0000  Holm p = 1.0000
+  adaptive      vs transfer      A12 = 0.60  p = 0.6905  Holm p = 1.0000
+  adaptive      vs fresh         A12 = 0.60  p = 0.6905  Holm p = 1.0000
+  adaptive      vs mix50         A12 = 0.60  p = 0.6905  Holm p = 1.0000
+exploratory (uncorrected):
+  fresh         vs mix50         A12 = 0.50  p = 1.0000
+  mix50         vs transfer      A12 = 0.52  p = 1.0000
+
+## edges gained by t = 900 s
+policy           n     mean   median      sd    min    max
+fresh            5     91.0     73.0    40.8     49    152
+transfer         5     81.0     73.0    27.0     48    116
+adaptive         5     99.6    101.0    36.5     47    142
+mix50            5     91.4     88.0    35.6     42    142
+planned (Holm across these):
+  transfer      vs fresh         A12 = 0.42  p = 0.7302  Holm p = 1.0000
+  adaptive      vs transfer      A12 = 0.68  p = 0.4206  Holm p = 1.0000
+  adaptive      vs fresh         A12 = 0.56  p = 0.8413  Holm p = 1.0000
+  adaptive      vs mix50         A12 = 0.58  p = 0.7460  Holm p = 1.0000
+exploratory (uncorrected):
+  fresh         vs mix50         A12 = 0.48  p = 1.0000
+  mix50         vs transfer      A12 = 0.56  p = 0.8413
+
+## inputs gained by t = 900 s
+policy           n     mean   median      sd    min    max
+fresh            5    144.0    123.0    38.4    114    207
+transfer         5    142.2    135.0    46.8     89    218
+adaptive         5    143.8    149.0    39.3     81    183
+mix50            5    126.8    132.0    22.0     95    152
+planned (Holm across these):
+  transfer      vs fresh         A12 = 0.56  p = 0.8413  Holm p = 1.0000
+  adaptive      vs transfer      A12 = 0.60  p = 0.6905  Holm p = 1.0000
+  adaptive      vs fresh         A12 = 0.56  p = 0.8413  Holm p = 1.0000
+  adaptive      vs mix50         A12 = 0.68  p = 0.4206  Holm p = 1.0000
+exploratory (uncorrected):
+  fresh         vs mix50         A12 = 0.60  p = 0.6905
+  mix50         vs transfer      A12 = 0.48  p = 1.0000

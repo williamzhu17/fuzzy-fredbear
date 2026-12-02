@@ -1,0 +1,23 @@
+	Command being timed: "targets/sqlite3/build/3.54.1/fredbear --target harness --policy fresh --cap-n 10000 --base-log runs/sqlite3/base-3.54.0-1/batches.jsonl runs/sqlite3/base-3.54.0-2/batches.jsonl runs/sqlite3/base-3.54.0-3/batches.jsonl --corpus runs/sqlite3/base-3.54.0-1/queue runs/sqlite3/base-3.54.0-2/queue runs/sqlite3/base-3.54.0-3/queue --dict targets/sqlite3/build/3.54.1/sql.dict --secs 900 --seed 4 --out /tmp/fredbear.0KcSts/run"
+	User time (seconds): 879.34
+	System time (seconds): 69.03
+	Percent of CPU this job got: 98%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 15:58.74
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 221860
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 16594837
+	Voluntary context switches: 46436
+	Involuntary context switches: 3837
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 46340560
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

@@ -1,0 +1,23 @@
+	Command being timed: "targets/libpng/build/1.6.47/fredbear --target harness --policy mix50 --cap-n 1000000 --base-log runs/libpng/base-1.6.46-1/batches.jsonl runs/libpng/base-1.6.46-2/batches.jsonl runs/libpng/base-1.6.46-3/batches.jsonl --corpus runs/libpng/base-1.6.46-1/queue runs/libpng/base-1.6.46-2/queue runs/libpng/base-1.6.46-3/queue --dict targets/libpng/build/1.6.47/png-plus.dict --secs 900 --seed 4 --out /tmp/fredbear.SM6azl/run"
+	User time (seconds): 882.44
+	System time (seconds): 20.35
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 15:03.10
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 117032
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 104360
+	Voluntary context switches: 2801
+	Involuntary context switches: 1495
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 271256
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

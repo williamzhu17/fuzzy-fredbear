@@ -1,0 +1,13 @@
+3 base runs, batches up to 3600 s, 8.76e+06 executions
+family                 n        s          p     w*p  capped
+bitflip           481939      561    0.00117    1.17  
+arith             490352      577    0.00118    1.18  
+interesting       375757      426    0.00114    1.14  
+random_bytes      356672      402    0.00113    1.13  
+delete             26336        9    0.00038    0.38  
+insert           3219394     4165    0.00129    1.29  
+copy_swap         260910      289    0.00111    1.11  
+splice           2830366     3661    0.00129    1.29  
+dictionary        714754      859     0.0012    1.20  
+median p = 0.00117; N * median p = 1.17; total pseudo-successes = 9.9
+N=1000

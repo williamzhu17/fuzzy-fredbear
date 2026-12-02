@@ -92,6 +92,11 @@ struct Args {
     dict: Option<PathBuf>,
     #[arg(long, default_value_t = 60)]
     secs: u64,
+    /// Per-input timeout in seconds. LibAFL's in-process executor ends the whole run when one input
+    /// takes longer (exit code 55), so this is set well above any harness's own cutoff (sqlite's
+    /// test/ossfuzz.c stops a statement after 10 s). 25 s is OSS-Fuzz's per-input timeout.
+    #[arg(long, default_value_t = 25)]
+    timeout: u64,
     #[arg(long, default_value_t = 0)]
     seed: u64,
     #[arg(long)]
@@ -153,6 +158,7 @@ fn main() -> Result<(), Error> {
     };
     let mut executor = InProcessExecutor::builder()
         .harness(&mut harness)
+        .timeout(Duration::from_secs(args.timeout))
         .observers(tuple_list!(observer))
         .fuzzer(&mut fuzzer)
         .state(&mut state)

@@ -1,0 +1,23 @@
+	Command being timed: "targets/libxml2/build/2.15.0/fredbear --target harness --policy mix50 --cap-n 1000 --base-log runs/libxml2/base-2.14.6-1/batches.jsonl runs/libxml2/base-2.14.6-2/batches.jsonl runs/libxml2/base-2.14.6-3/batches.jsonl --corpus runs/libxml2/base-2.14.6-1/queue runs/libxml2/base-2.14.6-2/queue runs/libxml2/base-2.14.6-3/queue --dict targets/libxml2/build/2.15.0/xml.dict --secs 900 --seed 5 --out /tmp/fredbear.pPTpyg/run"
+	User time (seconds): 906.31
+	System time (seconds): 12.78
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 15:22.55
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1153820
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 1
+	Minor (reclaiming a frame) page faults: 3648006
+	Voluntary context switches: 21018
+	Involuntary context switches: 2563
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 2482968
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
